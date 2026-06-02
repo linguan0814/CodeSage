@@ -3,16 +3,16 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "corecoder"
+name = "codesage"
 version = "0.3.0"
-description = "Minimal AI coding agent (~1400 LoC) inspired by Claude Code. Works with any LLM. (formerly NanoCoder)"
+description = "A Claude Code-inspired terminal coding agent for local repository understanding, tool-based code editing, and test-driven repair."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [
     { name = "Yufeng He", email = "40085740+he-yufeng@users.noreply.github.com" },
 ]
-keywords = ["ai", "agent", "coding", "cli", "llm", "claude-code"]
+keywords = ["ai", "agent", "coding", "cli", "llm", "claude-code", "code-agent", "repository", "test-driven-repair"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -42,9 +42,10 @@ litellm = ["litellm>=1.60.0,<2.0.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
+codesage = "corecoder.cli:main"
 corecoder = "corecoder.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/he-yufeng/CoreCoder"
-Repository = "https://github.com/he-yufeng/CoreCoder"
-Issues = "https://github.com/he-yufeng/CoreCoder/issues"
+Homepage = "https://github.com/linguan0814/CodeSage"
+Repository = "https://github.com/linguan0814/CodeSage"
+Issues = "https://github.com/linguan0814/CodeSage/issues"

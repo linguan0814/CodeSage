@@ -22,10 +22,10 @@ console = Console()
 
 def _parse_args():
     p = argparse.ArgumentParser(
-        prog="corecoder",
-        description="Minimal AI coding agent. Works with any OpenAI-compatible LLM.",
+        prog="codesage",
+        description="A Claude Code-inspired terminal coding agent for local repository understanding, tool-based code editing, and test-driven repair.",
     )
-    p.add_argument("-m", "--model", help="Model name (default: $CORECODER_MODEL or gpt-4o)")
+    p.add_argument("-m", "--model", help="Model name (default: $CODESAGE_MODEL, $CORECODER_MODEL, or gpt-4o)")
     p.add_argument("--base-url", help="API base URL (default: $OPENAI_BASE_URL)")
     p.add_argument("--api-key", help="API key (default: $OPENAI_API_KEY)")
     p.add_argument("-p", "--prompt", help="One-shot prompt (non-interactive mode)")
@@ -37,6 +37,8 @@ def _parse_args():
 def main():
     args = _parse_args()
     config = Config.from_env()
+    if not args.model:
+        config.model = os.getenv("CODESAGE_MODEL") or os.getenv("CORECODER_MODEL") or "gpt-4o"
 
     # CLI args override env vars
     if args.model:
@@ -58,7 +60,7 @@ def main():
             "  export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://api.deepseek.com\n"
             "\n"
             "  # Ollama (local)\n"
-            "  export OPENAI_API_KEY=ollama OPENAI_BASE_URL=http://localhost:11434/v1 CORECODER_MODEL=qwen2.5-coder\n"
+            "  export OPENAI_API_KEY=ollama OPENAI_BASE_URL=http://localhost:11434/v1 CODESAGE_MODEL=qwen2.5-coder\n"
         )
         sys.exit(1)
 
@@ -110,7 +112,7 @@ def _run_once(agent: Agent, prompt: str):
 def _repl(agent: Agent, config: Config):
     """Interactive read-eval-print loop."""
     console.print(Panel(
-        f"[bold]CoreCoder[/bold] v{__version__}\n"
+        f"[bold]CodeSage[/bold] v{__version__}\n"
         f"Model: [cyan]{config.model}[/cyan]"
         + (f"  Base: [dim]{config.base_url}[/dim]" if config.base_url else "")
         + "\nType [bold]/help[/bold] for commands, [bold]Ctrl+C[/bold] to cancel, [bold]quit[/bold] to exit.",
@@ -188,7 +190,7 @@ def _repl(agent: Agent, config: Config):
         if user_input == "/save":
             sid = save_session(agent.messages, config.model)
             console.print(f"[green]Session saved: {sid}[/green]")
-            console.print(f"Resume with: corecoder -r {sid}")
+            console.print(f"Resume with: codesage -r {sid}")
             continue
         if user_input == "/diff":
             from .tools.edit import _changed_files
@@ -243,12 +245,12 @@ def _show_help():
         "  /diff          Show files modified this session\n"
         "  /save          Save session to disk\n"
         "  /sessions      List saved sessions\n"
-        "  quit           Exit CoreCoder\n"
+        "  quit           Exit CodeSage\n"
         "\n"
         "[bold]Input:[/bold]\n"
         "  Enter          Submit message\n"
         "  Esc+Enter      Insert newline (for pasting code)",
-        title="CoreCoder Help",
+        title="CodeSage Help",
         border_style="dim",
     ))
 

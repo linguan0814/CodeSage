@@ -1,3 +1,14 @@
+# CodeSage
+
+CodeSage is a fork of CoreCoder focused on local repository understanding, tool-based code editing, patch review, test-driven repair, and Chinese developer experience. The original CoreCoder materials are kept below for attribution and continuity.
+
+## Acknowledgement
+
+CodeSage is initially developed based on CoreCoder by Yufeng He and is inspired by Claude Code.
+This project focuses on extending a minimal terminal coding-agent architecture with repository understanding, patch review, test-driven repair, and Chinese developer experience.
+
+---
+
 # CoreCoder
 
 > Formerly **NanoCoder** — renamed to avoid confusion with [Nano-Collective/nanocoder](https://github.com/Nano-Collective/nanocoder). All links from the old repo redirect here automatically.
