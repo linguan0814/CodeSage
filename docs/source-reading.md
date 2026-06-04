@@ -2,7 +2,7 @@
 
 ## Project Goal
 
-CodeSage starts from CoreCoder's minimal Claude Code-like architecture and gradually extends it into a local repository coding agent.
+CodeSage starts from CoreSage's minimal Claude Code-like architecture and gradually extends it into a local repository coding agent.
 
 ## Reading Order
 

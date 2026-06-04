@@ -11,8 +11,7 @@ build/
 venv/
 .mypy_cache/
 .ruff_cache/
-.corecoder_history
+.coresage_history
 .DS_Store
-dist/
 .pytest_cache/
 .tmp/

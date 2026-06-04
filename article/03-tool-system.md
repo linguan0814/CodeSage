@@ -57,7 +57,7 @@ LLM 不需要知道行号，不需要输出整个文件，不需要生成 diff �
 
 这个约束的妙处在于：它把"编辑文件"这个本质模糊的操作变成了一个**确定性**操作。不管 LLM 的记忆力有多差，只要它能给出一段唯一的文本，编辑就一定是准确的。
 
-CoreCoder 完整实现了这个模式（`tools/edit.py`，70 行），而且加了 unified diff 输出——每次编辑后你能看到 `--- a/file +++ b/file` 格式的变更对比。
+CoreSage 完整实现了这个模式（`tools/edit.py`，70 行），而且加了 unified diff 输出——每次编辑后你能看到 `--- a/file +++ b/file` 格式的变更对比。
 
 ---
 
@@ -142,7 +142,7 @@ BashTool 单文件 1143 行。它做的远不止 `subprocess.run(command)`：
 
 **sed 检测。** 检测到 `sed -i` 命令时，UI 从 "Bash" 样式切换成文件编辑样式。因为 `sed -i` 本质上是在编辑文件，应该像 edit_file 一样展示 diff。
 
-CoreCoder 的 BashTool 是 80 行的精简版：输出截断（头尾保留）、超时控制、9 个危险命令正则检测（`rm -rf /`、fork bomb、`curl | bash` 等）。覆盖了最核心的安全需求。
+CoreSage 的 BashTool 是 80 行的精简版：输出截断（头尾保留）、超时控制、9 个危险命令正则检测（`rm -rf /`、fork bomb、`curl | bash` 等）。覆盖了最核心的安全需求。
 
 ---
 
@@ -162,8 +162,8 @@ const tools = [
 
 部分工具是"懒加载"的——标记了 `shouldDefer: true` 的工具默认不在工具列表里，只有当 LLM 触发了 `ToolSearch` 之后才被发现并加载。这避免了工具列表过长导致 LLM 选择困难（工具太多 LLM 会犹豫不决，影响响应速度和准确率）。
 
-CoreCoder 用的是最简单的静态列表。但接口设计留了扩展口——`Agent.__init__` 接受 `tools` 参数，传什么用什么。
+CoreSage 用的是最简单的静态列表。但接口设计留了扩展口——`Agent.__init__` 接受 `tools` 参数，传什么用什么。
 
 ---
 
-> 本文是 [Claude Code 源码导读](00-index.md) 系列第 3 篇。配套实现：[CoreCoder](https://github.com/he-yufeng/CoreCoder)
+> 本文是 [Claude Code 源码导读](00-index.md) 系列第 3 篇。配套实现：[CoreSage](https://github.com/he-yufeng/CoreSage)

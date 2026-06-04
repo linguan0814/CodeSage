@@ -25,7 +25,7 @@ def _parse_args():
         prog="codesage",
         description="A Claude Code-inspired terminal coding agent for local repository understanding, tool-based code editing, and test-driven repair.",
     )
-    p.add_argument("-m", "--model", help="Model name (default: $CODESAGE_MODEL, $CORECODER_MODEL, or gpt-4o)")
+    p.add_argument("-m", "--model", help="Model name (default: $CODESAGE_MODEL, $CORESAGE_MODEL, or gpt-4o)")
     p.add_argument("--base-url", help="API base URL (default: $OPENAI_BASE_URL)")
     p.add_argument("--api-key", help="API key (default: $OPENAI_API_KEY)")
     p.add_argument("-p", "--prompt", help="One-shot prompt (non-interactive mode)")
@@ -38,7 +38,7 @@ def main():
     args = _parse_args()
     config = Config.from_env()
     if not args.model:
-        config.model = os.getenv("CODESAGE_MODEL") or os.getenv("CORECODER_MODEL") or "gpt-4o"
+        config.model = os.getenv("CODESAGE_MODEL") or os.getenv("CORESAGE_MODEL") or "gpt-4o"
 
     # CLI args override env vars
     if args.model:
@@ -51,7 +51,7 @@ def main():
     if not config.api_key:
         console.print("[red bold]No API key found.[/]")
         console.print(
-            "Set one of: OPENAI_API_KEY, DEEPSEEK_API_KEY, or CORECODER_API_KEY\n"
+            "Set one of: OPENAI_API_KEY, DEEPSEEK_API_KEY, or CORESAGE_API_KEY\n"
             "\nExamples:\n"
             "  # OpenAI\n"
             "  export OPENAI_API_KEY=sk-...\n"
@@ -119,7 +119,7 @@ def _repl(agent: Agent, config: Config):
         border_style="blue",
     ))
 
-    hist_path = os.path.expanduser("~/.corecoder_history")
+    hist_path = os.path.expanduser("~/.coresage_history")
     history = FileHistory(hist_path)
 
     # Enter submits, Escape+Enter inserts a newline (for pasting code blocks etc.)

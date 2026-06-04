@@ -32,18 +32,19 @@ dependencies = [
     "rich>=13.0",
     "prompt_toolkit>=3.0",
     "python-dotenv>=1.0",
+    "litellm>=1.87.0",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["corecoder"]
+packages = ["coresage"]
 
 [project.optional-dependencies]
 litellm = ["litellm>=1.60.0,<2.0.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
-codesage = "corecoder.cli:main"
-corecoder = "corecoder.cli:main"
+codesage = "coresage.cli:main"
+coresage = "coresage.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/linguan0814/CodeSage"

@@ -47,9 +47,9 @@ HISTORY_SNIP 做的事情：遍历历史消息中所有 `role: "tool"` 的结果
 
 这是成本最低的压缩——不需要调 LLM，不会丢失关键信息（头尾保留），效果立竿见影。一次 grep 的输出从 2000 token 压到 100 token，什么都没丢。
 
-> **注意**：Claude Code 源码中 `HISTORY_SNIP` feature flag 存在且被多处引用，但具体实现模块（`snipCompact.js` 等）在公开/泄露的版本中并未包含，属于内部 A/B 测试。Claude Code 目前公开的截断逻辑是 `BashTool/utils.ts` 的 head-only 截断。上面描述的 head+tail 策略是 CoreCoder 自己的设计选择，不是从 Claude Code 直接移植的。
+> **注意**：Claude Code 源码中 `HISTORY_SNIP` feature flag 存在且被多处引用，但具体实现模块（`snipCompact.js` 等）在公开/泄露的版本中并未包含，属于内部 A/B 测试。Claude Code 目前公开的截断逻辑是 `BashTool/utils.ts` 的 head-only 截断。上面描述的 head+tail 策略是 CoreSage 自己的设计选择，不是从 Claude Code 直接移植的。
 
-CoreCoder 的 `context.py` 里的 `_snip_tool_outputs()` 是这一层的实现。
+CoreSage 的 `context.py` 里的 `_snip_tool_outputs()` 是这一层的实现。
 
 ### 第二层：CACHED_MICROCOMPACT — 花钱压缩
 
@@ -71,7 +71,7 @@ LLM 返回的摘要通常只有原对话的 1/5 到 1/10。然后用这个摘要
 
 这一层还利用了 Anthropic API 的 `cache_deleted_input_tokens` 能力——在 API 的缓存层面标记某些 token 为"已删除"，不占用 cached token 配额。等于是在不改变消息内容的情况下，把缓存里的空间也省出来了。
 
-CoreCoder 的 `_summarize_old()` 实现了核心逻辑：用同一个 LLM 做摘要，如果 LLM 调用失败就 fallback 到基于正则的关键信息提取（文件路径、错误信息）。
+CoreSage 的 `_summarize_old()` 实现了核心逻辑：用同一个 LLM 做摘要，如果 LLM 调用失败就 fallback 到基于正则的关键信息提取（文件路径、错误信息）。
 
 ### 第三层：CONTEXT_COLLAPSE — 结构化归档
 
@@ -95,7 +95,7 @@ Current state: All changes committed, ready for PR
 
 这一层会丢细节。但比简单截断好：截断是按时间顺序砍（最早的先丢），而 CONTEXT_COLLAPSE 至少保留了每轮的决策要点。LLM 不知道具体代码改了什么，但知道"之前改过 auth.py 的错误处理"，不会重复做已经做过的事。
 
-CoreCoder 的 `_hard_collapse()` 是这一层。
+CoreSage 的 `_hard_collapse()` 是这一层。
 
 ### 第四层：Autocompact — 自动驾驶
 
@@ -103,7 +103,7 @@ Claude Code 有一个 `/compact` 命令让用户主动触发压缩。但 REACTIV
 
 系统在每次调 API 前检查当前 token 用量。如果接近上限，在用户无感知的情况下自动执行压缩。用户不需要关心 token 管理。
 
-CoreCoder 的 `maybe_compress()` 就是这个机制——在 `agent.chat()` 每次循环迭代开头和每轮工具执行后自动检查。
+CoreSage 的 `maybe_compress()` 就是这个机制——在 `agent.chat()` 每次循环迭代开头和每轮工具执行后自动检查。
 
 ---
 
@@ -115,11 +115,11 @@ CoreCoder 的 `maybe_compress()` 就是这个机制——在 `agent.chat()` 每�
 
 文件路径——LLM 需要知道之前编辑了哪些文件，不然可能重复读取或覆盖。做出的关键决策——"用户说不要改 config.yaml"这种指令如果被压掉了，LLM 就可能违反。未解决的错误——正在处理的 bug 信息如果丢了，LLM 会从头排查。
 
-Claude Code 的摘要 prompt 里明确列出了这些保留项。CoreCoder 也是。
+Claude Code 的摘要 prompt 里明确列出了这些保留项。CoreSage 也是。
 
 **摘要本身占多少 token？**
 
-如果摘要写太长，压缩就白做了。Claude Code 通过 `max_tokens` 参数限制摘要调用的输出长度。CoreCoder 把摘要调用的 prompt 限制在 15000 字符以内。
+如果摘要写太长，压缩就白做了。Claude Code 通过 `max_tokens` 参数限制摘要调用的输出长度。CoreSage 把摘要调用的 prompt 限制在 15000 字符以内。
 
 **压缩后 LLM 会不会"忘记"承诺？**
 
@@ -129,7 +129,7 @@ Claude Code 的策略是在摘要 prompt 里强调"保留用户明确要求的�
 
 **用什么模型做摘要？**
 
-Claude Code 用的是同一个模型。一次摘要调用的成本 ≈ 一次正常对话的成本。CoreCoder 也是这样。如果你想省钱，可以用一个便宜的模型专门做摘要（比如用 DeepSeek 做主力但用 GPT-4o-mini 做摘要）。
+Claude Code 用的是同一个模型。一次摘要调用的成本 ≈ 一次正常对话的成本。CoreSage 也是这样。如果你想省钱，可以用一个便宜的模型专门做摘要（比如用 DeepSeek 做主力但用 GPT-4o-mini 做摘要）。
 
 ---
 
@@ -143,4 +143,4 @@ Claude Code 的四层策略本质上就是在按"保质期"分级处理：第一
 
 ---
 
-> 本文是 [Claude Code 源码导读](00-index.md) 系列第 4 篇。配套实现：[CoreCoder](https://github.com/he-yufeng/CoreCoder)
+> 本文是 [Claude Code 源码导读](00-index.md) 系列第 4 篇。配套实现：[CoreSage](https://github.com/he-yufeng/CoreSage)
