@@ -38,6 +38,19 @@ class _Chunk:
         self.usage = usage
 
 
+class _FunctionDelta:
+    def __init__(self, name=None, arguments=None):
+        self.name = name
+        self.arguments = arguments
+
+
+class _ToolCallDelta:
+    def __init__(self, index, id=None, name=None, arguments=None):
+        self.index = index
+        self.id = id
+        self.function = _FunctionDelta(name=name, arguments=arguments)
+
+
 def _make_stream(contents, usage=None):
     """Create a fake stream from a list of content strings."""
     chunks = [_Chunk(content=c) for c in contents]
@@ -190,6 +203,64 @@ class TestChat:
         llm.chat(messages=[{"role": "user", "content": "hi"}])
         call_kwargs = self.fake.completion.call_args[1]
         assert call_kwargs["model"] == "anthropic/claude-3-haiku"
+
+    def test_stream_chat_emits_text_delta_and_done(self):
+        llm = LiteLLM(model="openai/gpt-4o")
+        events = list(llm.stream_chat(messages=[{"role": "user", "content": "hi"}]))
+        assert [e.content for e in events if e.type == "text_delta"] == ["part1", "part2"]
+        assert events[-1].type == "done"
+        assert events[-1].response.content == "part1part2"
+
+    def test_stream_chat_emits_tool_call_ready_before_done(self):
+        self.fake.completion.return_value = iter([
+            _Chunk(tool_calls=[
+                _ToolCallDelta(0, id="call_1", name="read_file", arguments='{"file_')
+            ]),
+            _Chunk(tool_calls=[
+                _ToolCallDelta(0, arguments='path": "a.py"}')
+            ]),
+            _Chunk(content="still streaming"),
+            _Chunk(usage=_Usage()),
+        ])
+
+        llm = LiteLLM(model="openai/gpt-4o")
+        events = list(llm.stream_chat(messages=[{"role": "user", "content": "hi"}]))
+        event_types = [e.type for e in events]
+
+        ready_index = event_types.index("tool_call_ready")
+        done_index = event_types.index("done")
+        assert ready_index < done_index
+        assert event_types[ready_index + 1] == "text_delta"
+        assert events[ready_index].tool_call == ToolCall(
+            id="call_1",
+            name="read_file",
+            arguments={"file_path": "a.py"},
+        )
+
+    def test_stream_chat_handles_interleaved_tool_call_deltas(self):
+        self.fake.completion.return_value = iter([
+            _Chunk(tool_calls=[
+                _ToolCallDelta(0, id="call_a", name="read_file", arguments='{"file_path":'),
+                _ToolCallDelta(1, id="call_b", name="grep", arguments='{"pattern":'),
+            ]),
+            _Chunk(tool_calls=[
+                _ToolCallDelta(1, arguments='"TODO"}'),
+                _ToolCallDelta(0, arguments='"a.py"}'),
+            ]),
+            _Chunk(usage=_Usage()),
+        ])
+
+        llm = LiteLLM(model="openai/gpt-4o")
+        ready = [
+            e.tool_call
+            for e in llm.stream_chat(messages=[{"role": "user", "content": "hi"}])
+            if e.type == "tool_call_ready"
+        ]
+
+        assert ready == [
+            ToolCall(id="call_b", name="grep", arguments={"pattern": "TODO"}),
+            ToolCall(id="call_a", name="read_file", arguments={"file_path": "a.py"}),
+        ]
 
 
 # ---------------------------------------------------------------------------

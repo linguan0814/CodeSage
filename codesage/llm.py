@@ -24,6 +24,19 @@ class ToolCall:
 
 
 @dataclass
+class StreamEvent:
+    """Event emitted while an LLM response is streaming."""
+
+    type: str
+    content: str = ""
+    tool_call: ToolCall | None = None
+    tool_index: int | None = None
+    response: "LLMResponse | None" = None
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+@dataclass
 class LLMResponse:
     content: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
@@ -113,6 +126,21 @@ class LLM:
         on_token=None,
     ) -> LLMResponse:
         """Send messages, stream back response, handle tool calls."""
+        final: LLMResponse | None = None
+        for event in self.stream_chat(messages=messages, tools=tools, on_token=on_token):
+            if event.type == "done":
+                final = event.response
+        if final is None:
+            return LLMResponse()
+        return final
+
+    def stream_chat(
+        self,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        on_token=None,
+    ):
+        """Send messages and yield streaming events, including ready tool calls."""
         params: dict = {
             "model": self.model,
             "messages": messages,
@@ -130,29 +158,41 @@ class LLM:
             params.pop("stream_options", None)
             stream = self._call_with_retry(params)
 
+        yield from self._events_from_stream(stream, on_token=on_token)
+
+    def _events_from_stream(self, stream, on_token=None):
+        """Convert provider stream chunks into CodeSage streaming events."""
         content_parts: list[str] = []
         tc_map: dict[int, dict] = {}  # index -> {id, name, arguments_str}
+        emitted_ready: set[int] = set()
         prompt_tok = 0
         completion_tok = 0
 
         for chunk in stream:
             # usage info comes in the final chunk
-            if chunk.usage:
-                prompt_tok = chunk.usage.prompt_tokens
-                completion_tok = chunk.usage.completion_tokens
+            usage = getattr(chunk, "usage", None)
+            if usage:
+                prompt_tok = getattr(usage, "prompt_tokens", 0) or 0
+                completion_tok = getattr(usage, "completion_tokens", 0) or 0
+                yield StreamEvent(
+                    type="usage",
+                    prompt_tokens=prompt_tok,
+                    completion_tokens=completion_tok,
+                )
 
-            if not chunk.choices:
+            if not getattr(chunk, "choices", None):
                 continue
             delta = chunk.choices[0].delta
 
             # accumulate text
-            if delta.content:
+            if getattr(delta, "content", None):
                 content_parts.append(delta.content)
                 if on_token:
                     on_token(delta.content)
+                yield StreamEvent(type="text_delta", content=delta.content)
 
             # accumulate tool calls across chunks
-            if delta.tool_calls:
+            if getattr(delta, "tool_calls", None):
                 for tc_delta in delta.tool_calls:
                     idx = tc_delta.index
                     if idx not in tc_map:
@@ -164,6 +204,15 @@ class LLM:
                             tc_map[idx]["name"] = tc_delta.function.name
                         if tc_delta.function.arguments:
                             tc_map[idx]["args"] += tc_delta.function.arguments
+                    yield StreamEvent(type="tool_call_delta", tool_index=idx)
+                    ready = self._maybe_ready_tool_call(idx, tc_map[idx])
+                    if ready and idx not in emitted_ready:
+                        emitted_ready.add(idx)
+                        yield StreamEvent(
+                            type="tool_call_ready",
+                            tool_index=idx,
+                            tool_call=ready,
+                        )
 
         # parse accumulated tool calls
         parsed: list[ToolCall] = []
@@ -178,12 +227,28 @@ class LLM:
         self.total_prompt_tokens += prompt_tok
         self.total_completion_tokens += completion_tok
 
-        return LLMResponse(
-            content="".join(content_parts),
-            tool_calls=parsed,
-            prompt_tokens=prompt_tok,
-            completion_tokens=completion_tok,
+        yield StreamEvent(
+            type="done",
+            response=LLMResponse(
+                content="".join(content_parts),
+                tool_calls=parsed,
+                prompt_tokens=prompt_tok,
+                completion_tokens=completion_tok,
+            ),
         )
+
+    @staticmethod
+    def _maybe_ready_tool_call(idx: int, raw: dict) -> ToolCall | None:
+        """Return a ToolCall once the streamed argument JSON is complete."""
+        if not raw.get("id") or not raw.get("name") or not raw.get("args"):
+            return None
+        try:
+            args = json.loads(raw["args"])
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(args, dict):
+            return None
+        return ToolCall(id=raw["id"], name=raw["name"], arguments=args)
 
     def _call_with_retry(self, params: dict, max_retries: int = 3):
         """Retry on transient errors with exponential backoff."""
@@ -238,6 +303,21 @@ class LiteLLM(LLM):
         on_token=None,
     ) -> LLMResponse:
         """Send messages via litellm, stream back response, handle tool calls."""
+        final: LLMResponse | None = None
+        for event in self.stream_chat(messages=messages, tools=tools, on_token=on_token):
+            if event.type == "done":
+                final = event.response
+        if final is None:
+            return LLMResponse()
+        return final
+
+    def stream_chat(
+        self,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        on_token=None,
+    ):
+        """Send messages via litellm and yield streaming events."""
         params: dict = {
             "model": self.model,
             "messages": messages,
@@ -248,58 +328,7 @@ class LiteLLM(LLM):
             params["tools"] = tools
 
         stream = self._call_with_retry(params)
-
-        content_parts: list[str] = []
-        tc_map: dict[int, dict] = {}
-        prompt_tok = 0
-        completion_tok = 0
-
-        for chunk in stream:
-            usage = getattr(chunk, "usage", None)
-            if usage:
-                prompt_tok = getattr(usage, "prompt_tokens", 0) or 0
-                completion_tok = getattr(usage, "completion_tokens", 0) or 0
-
-            if not getattr(chunk, "choices", None):
-                continue
-            delta = chunk.choices[0].delta
-
-            if getattr(delta, "content", None):
-                content_parts.append(delta.content)
-                if on_token:
-                    on_token(delta.content)
-
-            if getattr(delta, "tool_calls", None):
-                for tc_delta in delta.tool_calls:
-                    idx = tc_delta.index
-                    if idx not in tc_map:
-                        tc_map[idx] = {"id": "", "name": "", "args": ""}
-                    if tc_delta.id:
-                        tc_map[idx]["id"] = tc_delta.id
-                    if tc_delta.function:
-                        if tc_delta.function.name:
-                            tc_map[idx]["name"] = tc_delta.function.name
-                        if tc_delta.function.arguments:
-                            tc_map[idx]["args"] += tc_delta.function.arguments
-
-        parsed: list[ToolCall] = []
-        for idx in sorted(tc_map):
-            raw = tc_map[idx]
-            try:
-                args = json.loads(raw["args"])
-            except (json.JSONDecodeError, KeyError):
-                args = {}
-            parsed.append(ToolCall(id=raw["id"], name=raw["name"], arguments=args))
-
-        self.total_prompt_tokens += prompt_tok
-        self.total_completion_tokens += completion_tok
-
-        return LLMResponse(
-            content="".join(content_parts),
-            tool_calls=parsed,
-            prompt_tokens=prompt_tok,
-            completion_tokens=completion_tok,
-        )
+        yield from self._events_from_stream(stream, on_token=on_token)
 
     def _call_with_retry(self, params: dict, max_retries: int = 3):
         """Retry on transient errors with exponential backoff via litellm."""
