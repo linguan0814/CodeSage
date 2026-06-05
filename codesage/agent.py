@@ -44,7 +44,7 @@ class Agent:
 
         # wire up sub-agent capability
         for t in self.tools:
-            if isinstance(t, AgentTool):
+            if isinstance(t, AgentTool) or hasattr(t, "_parent_agent"):
                 t._parent_agent = self
 
     def _full_messages(self) -> list[dict]:
