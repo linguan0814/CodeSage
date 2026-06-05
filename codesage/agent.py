@@ -33,7 +33,7 @@ class Agent:
         self.llm = llm
         self.tools = tools if tools is not None else ALL_TOOLS
         self.messages: list[dict] = []
-        self.context = ContextManager(max_tokens=max_context_tokens)
+        self.context = ContextManager(max_tokens=max_context_tokens, tools=self.tools)
         self.max_rounds = max_rounds
         self.stream_tools = stream_tools
         self.max_parallel_tools = max_parallel_tools

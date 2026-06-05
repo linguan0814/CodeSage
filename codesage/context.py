@@ -13,10 +13,23 @@ CodeSage implements the same idea in 3 layers:
 """
 
 from __future__ import annotations
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .llm import LLM
+    from .tools.base import Tool
+
+
+@dataclass
+class CompressionReport:
+    layer: str
+    reason: str
+    before_tokens: int
+    after_tokens: int
+    messages_before: int
+    messages_after: int
+    summary_source: str = "none"
 
 
 def _approx_tokens(text: str) -> int:
@@ -35,8 +48,10 @@ def estimate_tokens(messages: list[dict]) -> int:
 
 
 class ContextManager:
-    def __init__(self, max_tokens: int = 128_000):
+    def __init__(self, max_tokens: int = 128_000, tools: list[Tool] | None = None):
         self.max_tokens = max_tokens
+        self.tools = tools or []
+        self.reports: list[CompressionReport] = []
         # layer thresholds (fraction of max_tokens)
         self._snip_at = int(max_tokens * 0.50)    # 50% -> snip tool outputs
         self._summarize_at = int(max_tokens * 0.70)  # 70% -> LLM summarize
@@ -49,25 +64,57 @@ class ContextManager:
 
         # Layer 1: snip verbose tool outputs
         if current > self._snip_at:
+            before = estimate_tokens(messages)
+            count_before = len(messages)
             if self._snip_tool_outputs(messages):
                 compressed = True
                 current = estimate_tokens(messages)
+                self._record(
+                    layer="tool_snip",
+                    reason=f"token estimate {before} > snip threshold {self._snip_at}",
+                    before_tokens=before,
+                    after_tokens=current,
+                    messages_before=count_before,
+                    messages_after=len(messages),
+                    summary_source="tool_policy",
+                )
 
         # Layer 2: LLM-powered summarization of old turns
         if current > self._summarize_at and len(messages) > 10:
+            before = estimate_tokens(messages)
+            count_before = len(messages)
             if self._summarize_old(messages, llm, keep_recent=8):
                 compressed = True
                 current = estimate_tokens(messages)
+                self._record(
+                    layer="summarize",
+                    reason=f"token estimate {before} > summarize threshold {self._summarize_at}",
+                    before_tokens=before,
+                    after_tokens=current,
+                    messages_before=count_before,
+                    messages_after=len(messages),
+                    summary_source="llm" if llm else "extract",
+                )
 
         # Layer 3: hard collapse - last resort
         if current > self._collapse_at and len(messages) > 4:
+            before = estimate_tokens(messages)
+            count_before = len(messages)
             self._hard_collapse(messages, llm)
             compressed = True
+            self._record(
+                layer="hard_collapse",
+                reason=f"token estimate {before} > collapse threshold {self._collapse_at}",
+                before_tokens=before,
+                after_tokens=estimate_tokens(messages),
+                messages_before=count_before,
+                messages_after=len(messages),
+                summary_source="llm" if llm else "extract",
+            )
 
         return compressed
 
-    @staticmethod
-    def _snip_tool_outputs(messages: list[dict]) -> bool:
+    def _snip_tool_outputs(self, messages: list[dict]) -> bool:
         """Layer 1: Truncate tool results over 1500 chars to their first/last lines.
 
         This mirrors Claude Code's HISTORY_SNIP which replaces old tool outputs
@@ -79,6 +126,11 @@ class ContextManager:
                 continue
             content = m.get("content", "")
             if len(content) <= 1500:
+                continue
+            tool_summary = self._tool_summary_for_message(messages, m)
+            if tool_summary:
+                m["content"] = tool_summary
+                changed = True
                 continue
             lines = content.splitlines()
             if len(lines) <= 6:
@@ -99,8 +151,9 @@ class ContextManager:
         if len(messages) <= keep_recent:
             return False
 
-        old = messages[:-keep_recent]
-        tail = messages[-keep_recent:]
+        split_at = self._safe_tail_start(messages, keep_recent)
+        old = messages[:split_at]
+        tail = messages[split_at:]
 
         summary = self._get_summary(old, llm)
 
@@ -118,8 +171,9 @@ class ContextManager:
 
     def _hard_collapse(self, messages: list[dict], llm: LLM | None):
         """Layer 3: Emergency compression. Keep only last 4 messages + summary."""
-        tail = messages[-4:] if len(messages) > 4 else messages[-2:]
-        summary = self._get_summary(messages[:-len(tail)], llm)
+        split_at = self._safe_tail_start(messages, 4 if len(messages) > 4 else 2)
+        tail = messages[split_at:]
+        summary = self._get_summary(messages[:split_at], llm)
 
         messages.clear()
         messages.append({
@@ -143,9 +197,10 @@ class ContextManager:
                         {
                             "role": "system",
                             "content": (
-                                "Compress this conversation into a brief summary. "
-                                "Preserve: file paths edited, key decisions made, "
-                                "errors encountered, current task state. "
+                "Compress this conversation into a brief summary. "
+                                "Preserve: user goals, file paths edited, "
+                                "failed tests, key errors, user constraints, "
+                                "unfinished tasks, decisions made, current task state. "
                                 "Drop: verbose command output, code listings, "
                                 "redundant back-and-forth."
                             ),
@@ -159,6 +214,60 @@ class ContextManager:
 
         # fallback: extract key lines
         return self._extract_key_info(messages)
+
+    def _tool_summary_for_message(self, messages: list[dict], tool_msg: dict) -> str | None:
+        tool_call_id = tool_msg.get("tool_call_id")
+        if not tool_call_id:
+            return None
+        call = self._find_tool_call(messages, tool_call_id)
+        if not call:
+            return None
+        name = call.get("function", {}).get("name")
+        raw_args = call.get("function", {}).get("arguments", "{}")
+        tool = next((t for t in self.tools if t.name == name), None)
+        if not tool:
+            return None
+        try:
+            import json
+            args = json.loads(raw_args)
+        except Exception:
+            args = {}
+        return tool.summary(args, tool_msg.get("content", ""))
+
+    @staticmethod
+    def _find_tool_call(messages: list[dict], tool_call_id: str) -> dict | None:
+        for msg in messages:
+            for call in msg.get("tool_calls") or []:
+                if isinstance(call, dict) and call.get("id") == tool_call_id:
+                    return call
+        return None
+
+    @staticmethod
+    def _safe_tail_start(messages: list[dict], keep_recent: int) -> int:
+        start = max(0, len(messages) - keep_recent)
+        while start > 0 and messages[start].get("role") == "tool":
+            start -= 1
+        return start
+
+    def _record(
+        self,
+        layer: str,
+        reason: str,
+        before_tokens: int,
+        after_tokens: int,
+        messages_before: int,
+        messages_after: int,
+        summary_source: str,
+    ) -> None:
+        self.reports.append(CompressionReport(
+            layer=layer,
+            reason=reason,
+            before_tokens=before_tokens,
+            after_tokens=after_tokens,
+            messages_before=messages_before,
+            messages_after=messages_after,
+            summary_source=summary_source,
+        ))
 
     @staticmethod
     def _flatten(messages: list[dict]) -> str:

@@ -7,6 +7,7 @@ from codesage import Agent, LLM, Config, ALL_TOOLS, __version__
 from codesage.context import ContextManager, estimate_tokens
 from codesage.session import save_session, load_session, list_sessions
 from codesage.tools import get_tool
+from codesage.tools.base import Tool
 
 
 def test_version():
@@ -77,6 +78,81 @@ def test_context_compress():
     after = estimate_tokens(msgs)
     assert after < before
     assert len(msgs) < 40  # should be compressed
+
+
+class SummaryTool(Tool):
+    name = "summary_tool"
+    description = "summary test tool"
+    parameters = {"type": "object", "properties": {}, "required": []}
+
+    def execute(self):
+        return "unused"
+
+    def summary(self, input_args: dict, output: str) -> str:
+        return f"summary_tool summarized {input_args.get('target')}: {len(output)} chars"
+
+
+def test_context_records_compression_report():
+    ctx = ContextManager(max_tokens=1000)
+    msgs = [{"role": "tool", "tool_call_id": "t1", "content": "x\n" * 1000}]
+
+    assert ctx.maybe_compress(msgs, None) is True
+    assert ctx.reports
+    report = ctx.reports[-1]
+    assert report.layer == "tool_snip"
+    assert report.before_tokens > report.after_tokens
+    assert report.summary_source == "tool_policy"
+
+
+def test_context_uses_tool_summary_policy():
+    ctx = ContextManager(max_tokens=1000, tools=[SummaryTool()])
+    msgs = [
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "summary_tool",
+                        "arguments": "{\"target\": \"tests\"}",
+                    },
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": "x" * 3000},
+    ]
+
+    ctx.maybe_compress(msgs, None)
+
+    assert msgs[1]["content"].startswith("summary_tool summarized tests")
+
+
+def test_context_keeps_tool_call_pair_in_recent_tail():
+    ctx = ContextManager(max_tokens=2000)
+    msgs = []
+    for i in range(8):
+        msgs.append({"role": "user", "content": f"constraint {i} " + "a" * 300})
+    msgs.extend([
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_tail",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_tail", "content": "result"},
+    ])
+
+    ctx.maybe_compress(msgs, None)
+
+    assistant_index = next(i for i, m in enumerate(msgs) if m.get("tool_calls"))
+    assert msgs[assistant_index + 1]["tool_call_id"] == "call_tail"
 
 
 # --- Session ---
