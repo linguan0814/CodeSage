@@ -87,18 +87,21 @@ def test_agent_team_filters_tools_by_member_type():
         ],
     )
 
-    assert set(llm.calls[0]["tools"]) == {"read_file", "grep", "glob"}
-    assert set(llm.calls[1]["tools"]) == {"read_file", "grep", "glob", "bash"}
-    assert set(llm.calls[2]["tools"]) == {
+    tool_sets = [set(call["tools"]) for call in llm.calls]
+
+    assert {"read_file", "grep", "glob"} in tool_sets
+    assert {"read_file", "grep", "glob", "bash"} in tool_sets
+    assert {
         "read_file",
         "grep",
         "glob",
         "edit_file",
         "write_file",
         "bash",
-    }
-    assert "agent" not in llm.calls[2]["tools"]
-    assert "agent_team" not in llm.calls[2]["tools"]
+    } in tool_sets
+    for tool_set in tool_sets:
+        assert "agent" not in tool_set
+        assert "agent_team" not in tool_set
 
 
 def test_agent_team_rejects_multiple_implementers():
