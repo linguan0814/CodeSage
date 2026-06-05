@@ -82,6 +82,37 @@ class _AgentReadTool(_ReadTool):
         return "read ok"
 
 
+class _InterruptTool(Tool):
+    name = "interrupt_mock"
+    description = "interrupt mock"
+    parameters = {"type": "object", "properties": {}, "required": []}
+
+    def execute(self):
+        raise KeyboardInterrupt()
+
+
+class _InterruptLLM:
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+
+    def stream_chat(self, messages, tools=None, on_token=None):
+        tc = ToolCall(id="call_interrupt", name="interrupt_mock", arguments={})
+        yield StreamEvent(type="tool_call_ready", tool_index=0, tool_call=tc)
+        yield StreamEvent(
+            type="done",
+            response=LLMResponse(content="", tool_calls=[tc]),
+        )
+
+
+class _FinalLLM:
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+
+    def stream_chat(self, messages, tools=None, on_token=None):
+        self.messages_seen = messages
+        yield StreamEvent(type="done", response=LLMResponse(content="ok"))
+
+
 def test_agent_executes_ready_tool_before_stream_done():
     llm = _FakeStreamingLLM()
     agent = Agent(llm=llm, tools=[_AgentReadTool(llm.tool_executed)], max_rounds=2)
@@ -91,6 +122,52 @@ def test_agent_executes_ready_tool_before_stream_done():
     assert llm.executed_before_done is True
     assert response == "finished"
     assert agent.messages[2]["tool_call_id"] == "call_1"
+
+
+def test_agent_preserves_message_invariant_when_tool_is_interrupted():
+    agent = Agent(llm=_InterruptLLM(), tools=[_InterruptTool()], max_rounds=1)
+
+    try:
+        agent.chat("interrupt")
+    except KeyboardInterrupt:
+        pass
+
+    assert agent.messages[1]["role"] == "assistant"
+    assert agent.messages[1]["tool_calls"][0]["id"] == "call_interrupt"
+    assert agent.messages[2] == {
+        "role": "tool",
+        "tool_call_id": "call_interrupt",
+        "content": "Error executing interrupt_mock: ",
+    }
+
+
+def test_agent_repairs_incomplete_tool_history_before_next_request():
+    llm = _FinalLLM()
+    agent = Agent(llm=llm, tools=[], max_rounds=1)
+    agent.messages = [
+        {"role": "user", "content": "first"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_missing",
+                    "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }
+            ],
+        },
+    ]
+
+    response = agent.chat("next")
+
+    assert response == "ok"
+    assert agent.messages[2] == {
+        "role": "tool",
+        "tool_call_id": "call_missing",
+        "content": "Interrupted by user before tool result was recorded.",
+    }
+    assert agent.messages[3] == {"role": "user", "content": "next"}
 
 
 def test_streaming_executor_runs_read_tools_before_exclusive_write():

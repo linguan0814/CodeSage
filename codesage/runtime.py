@@ -85,9 +85,28 @@ class StreamingToolExecutor:
             results.append((tool_call, result))
         return results
 
-    def close(self):
+    def interrupted_results(self, tool_calls: list[ToolCall]) -> list[tuple[ToolCall, str]]:
+        """Return completed results and interruption placeholders for the rest."""
+        results = []
+        for index, tool_call in enumerate(tool_calls):
+            future = self._futures.get(index)
+            if future is None:
+                results.append((tool_call, "Interrupted by user before tool execution started."))
+                continue
+            if future.done():
+                try:
+                    result = future.result()
+                except BaseException as e:
+                    result = f"Error executing {tool_call.name}: {e}"
+            else:
+                future.cancel()
+                result = "Interrupted by user before tool execution completed."
+            results.append((tool_call, result))
+        return results
+
+    def close(self, wait: bool = True, cancel_futures: bool = False):
         if not self._closed:
-            self._pool.shutdown(wait=True)
+            self._pool.shutdown(wait=wait, cancel_futures=cancel_futures)
             self._closed = True
 
     def _run_after(
@@ -111,4 +130,7 @@ class StreamingToolExecutor:
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        self.close()
+        if exc_type is KeyboardInterrupt:
+            self.close(wait=False, cancel_futures=True)
+        else:
+            self.close()

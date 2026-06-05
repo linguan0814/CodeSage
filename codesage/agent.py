@@ -56,6 +56,7 @@ class Agent:
 
     def chat(self, user_input: str, on_token=None, on_tool=None) -> str:
         """Process one user message. May involve multiple LLM/tool rounds."""
+        self._repair_incomplete_tool_results()
         if not self.stream_tools:
             return self._chat_blocking(user_input, on_token=on_token, on_tool=on_tool)
 
@@ -91,25 +92,75 @@ class Agent:
 
                 # tool calls -> append assistant message, then feed tool results back
                 self.messages.append(resp.message)
-                results = executor.results_in_order(resp.tool_calls)
+                try:
+                    results = executor.results_in_order(resp.tool_calls)
+                except KeyboardInterrupt:
+                    results = executor.interrupted_results(resp.tool_calls)
+                    self._append_tool_results(results)
+                    self.last_runtime_trace = executor.traces
+                    raise
                 self.last_runtime_trace = executor.traces
-
-                self.messages.extend(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tc.id,
-                        "content": result,
-                    }
-                    for tc, result in results
-                )
+                self._append_tool_results(results)
 
             # compress if tool outputs are big
             self.context.maybe_compress(self.messages, self.llm)
 
         return "(reached maximum tool-call rounds)"
 
+    def _append_tool_results(self, results: list[tuple]) -> None:
+        """Append tool results while preserving the OpenAI message invariant."""
+        self.messages.extend(
+            {
+                "role": "tool",
+                "tool_call_id": tc.id,
+                "content": result,
+            }
+            for tc, result in results
+        )
+
+    def _repair_incomplete_tool_results(self) -> None:
+        """Insert placeholder tool results for interrupted tool-call turns."""
+        repaired = []
+        i = 0
+        changed = False
+        while i < len(self.messages):
+            msg = self.messages[i]
+            repaired.append(msg)
+            tool_calls = msg.get("tool_calls") if msg.get("role") == "assistant" else None
+            if not tool_calls:
+                i += 1
+                continue
+
+            expected_ids = [
+                tc.get("id")
+                for tc in tool_calls
+                if isinstance(tc, dict) and tc.get("id")
+            ]
+            seen_ids = set()
+            j = i + 1
+            while j < len(self.messages) and self.messages[j].get("role") == "tool":
+                tool_msg = self.messages[j]
+                seen_ids.add(tool_msg.get("tool_call_id"))
+                repaired.append(tool_msg)
+                j += 1
+
+            for tool_call_id in expected_ids:
+                if tool_call_id not in seen_ids:
+                    repaired.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call_id,
+                        "content": "Interrupted by user before tool result was recorded.",
+                    })
+                    changed = True
+
+            i = j
+
+        if changed:
+            self.messages[:] = repaired
+
     def _chat_blocking(self, user_input: str, on_token=None, on_tool=None) -> str:
         """Compatibility path: wait for the full model response before tools."""
+        self._repair_incomplete_tool_results()
         self.messages.append({"role": "user", "content": user_input})
         self.context.maybe_compress(self.messages, self.llm)
 
