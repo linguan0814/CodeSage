@@ -29,11 +29,13 @@ class StreamingToolExecutor:
         tool_lookup: Callable[[str], Tool | None],
         execute_tool: Callable[[ToolCall], str],
         on_tool=None,
+        on_tool_event=None,
         max_workers: int = 8,
     ):
         self.tool_lookup = tool_lookup
         self.execute_tool = execute_tool
         self.on_tool = on_tool
+        self.on_tool_event = on_tool_event
         self.max_workers = max_workers
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
         self._futures: dict[int, concurrent.futures.Future[str]] = {}
@@ -121,10 +123,14 @@ class StreamingToolExecutor:
     def _run_traced(self, index: int, tool_call: ToolCall) -> str:
         trace = self._traces[index]
         trace.started_at = time.monotonic()
+        if self.on_tool_event:
+            self.on_tool_event("started", tool_call.name, tool_call.arguments)
         try:
             return self.execute_tool(tool_call)
         finally:
             trace.ended_at = time.monotonic()
+            if self.on_tool_event:
+                self.on_tool_event("done", tool_call.name, tool_call.arguments)
 
     def __enter__(self):
         return self

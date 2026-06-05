@@ -131,7 +131,10 @@ def _run_once(agent: Agent, prompt: str, trace_runtime: bool = False):
     def on_tool(name, kwargs):
         console.print(f"\n[dim]> {name}({_brief(kwargs)})[/dim]")
 
-    agent.chat(prompt, on_token=on_token, on_tool=on_tool)
+    def on_tool_event(state, name, kwargs):
+        console.print(f"[dim]  {state}: {name}[/dim]")
+
+    agent.chat(prompt, on_token=on_token, on_tool=on_tool, on_tool_event=on_tool_event)
     print()
     if trace_runtime:
         _show_trace(agent)
@@ -143,6 +146,8 @@ def _repl(agent: Agent, config: Config, trace_runtime: bool = False):
         f"[bold]CodeSage[/bold] v{__version__}\n"
         f"Model: [cyan]{config.model}[/cyan]"
         + (f"  Base: [dim]{config.base_url}[/dim]" if config.base_url else "")
+        + f"\nRuntime: [cyan]{'streaming' if agent.stream_tools else 'blocking'}[/cyan]"
+        + f"  Max parallel tools: [cyan]{agent.max_parallel_tools}[/cyan]"
         + "\nType [bold]/help[/bold] for commands, [bold]Ctrl+C[/bold] to cancel, [bold]quit[/bold] to exit.",
         border_style="blue",
     ))
@@ -258,8 +263,16 @@ def _repl(agent: Agent, config: Config, trace_runtime: bool = False):
         def on_tool(name, kwargs):
             console.print(f"\n[dim]> {name}({_brief(kwargs)})[/dim]")
 
+        def on_tool_event(state, name, kwargs):
+            console.print(f"[dim]  {state}: {name}[/dim]")
+
         try:
-            response = agent.chat(user_input, on_token=on_token, on_tool=on_tool)
+            response = agent.chat(
+                user_input,
+                on_token=on_token,
+                on_tool=on_tool,
+                on_tool_event=on_tool_event,
+            )
             if streamed:
                 print()  # newline after streamed tokens
             else:

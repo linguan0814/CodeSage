@@ -194,3 +194,25 @@ def test_streaming_executor_runs_read_tools_before_exclusive_write():
     names = [name for name, _ in events]
     assert names == ["read_start", "read_end", "write_start"]
     assert [result for _, result in results] == ["read ok", "write ok"]
+
+
+def test_streaming_executor_emits_tool_lifecycle_events():
+    events = []
+    tool = _ReadTool()
+
+    def lookup(name):
+        return tool
+
+    def execute(tc):
+        return tool.execute(**tc.arguments)
+
+    with StreamingToolExecutor(
+        lookup,
+        execute,
+        on_tool_event=lambda state, name, args: events.append((state, name)),
+    ) as executor:
+        call = ToolCall(id="r1", name="read_mock", arguments={})
+        executor.submit(0, call)
+        executor.results_in_order([call])
+
+    assert events == [("started", "read_mock"), ("done", "read_mock")]

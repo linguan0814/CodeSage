@@ -56,7 +56,7 @@ class Agent:
     def _get_tool(self, name: str) -> Tool | None:
         return self._tools_by_name.get(name)
 
-    def chat(self, user_input: str, on_token=None, on_tool=None) -> str:
+    def chat(self, user_input: str, on_token=None, on_tool=None, on_tool_event=None) -> str:
         """Process one user message. May involve multiple LLM/tool rounds."""
         self._repair_incomplete_tool_results()
         if not self.stream_tools:
@@ -71,6 +71,7 @@ class Agent:
                 tool_lookup=self._get_tool,
                 execute_tool=self._exec_tool,
                 on_tool=on_tool,
+                on_tool_event=on_tool_event,
                 max_workers=self.max_parallel_tools,
             ) as executor:
                 for event in self.llm.stream_chat(
