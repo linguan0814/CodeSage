@@ -201,3 +201,30 @@ def test_agent_tool_schema():
     s = agent_t.schema()
     assert s["function"]["name"] == "agent"
     assert "task" in s["function"]["parameters"]["properties"]
+    assert "type" in s["function"]["parameters"]["properties"]
+
+
+def test_agent_profile_tool_isolation():
+    from codesage.tools.agent import tools_for_profile
+
+    names = lambda tools: {t.name for t in tools}
+
+    assert names(tools_for_profile(ALL_TOOLS, "explore")) == {"read_file", "grep", "glob"}
+    assert names(tools_for_profile(ALL_TOOLS, "review")) == {"read_file", "grep", "glob"}
+    assert names(tools_for_profile(ALL_TOOLS, "verify")) == {"read_file", "grep", "glob", "bash"}
+    assert names(tools_for_profile(ALL_TOOLS, "implement")) == {
+        "read_file",
+        "grep",
+        "glob",
+        "edit_file",
+        "write_file",
+        "bash",
+    }
+    assert "agent" not in names(tools_for_profile(ALL_TOOLS, "general"))
+
+
+def test_unknown_agent_profile_returns_no_tools():
+    from codesage.tools.agent import get_agent_profile, tools_for_profile
+
+    assert get_agent_profile("missing") is None
+    assert tools_for_profile(ALL_TOOLS, "missing") == []
