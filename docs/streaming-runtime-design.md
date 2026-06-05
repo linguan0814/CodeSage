@@ -29,7 +29,7 @@ data until the end still work; they simply get less latency benefit.
 
 ## Execution Model
 
-The next layer will consume these events with a streaming tool executor:
+The agent loop consumes these events with `StreamingToolExecutor`:
 
 - Read-only tools run concurrently as soon as they are ready.
 - Side-effect tools wait for earlier tools and then run exclusively.
@@ -39,3 +39,10 @@ The next layer will consume these events with a streaming tool executor:
 
 This keeps the implementation small while preserving the important runtime
 idea: overlap model generation with useful local work.
+
+## Compatibility
+
+The legacy `chat()` API remains available. It now consumes `stream_chat()` and
+returns the final `LLMResponse`, so existing callers keep working. The eager
+path is used by `Agent.chat()`, which means terminal sessions get early tool
+execution without changing the public library API.

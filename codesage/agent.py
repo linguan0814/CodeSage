@@ -11,11 +11,12 @@ which means it's done working and ready to report back.
 
 import concurrent.futures
 from .llm import LLM
-from .tools import ALL_TOOLS, get_tool
+from .tools import ALL_TOOLS
 from .tools.base import Tool
 from .tools.agent import AgentTool
 from .prompt import system_prompt
 from .context import ContextManager
+from .runtime import StreamingToolExecutor
 
 
 class Agent:
@@ -32,6 +33,8 @@ class Agent:
         self.context = ContextManager(max_tokens=max_context_tokens)
         self.max_rounds = max_rounds
         self._system = system_prompt(self.tools)
+        self._tools_by_name = {t.name: t for t in self.tools}
+        self.last_runtime_trace = []
 
         # wire up sub-agent capability
         for t in self.tools:
@@ -44,46 +47,53 @@ class Agent:
     def _tool_schemas(self) -> list[dict]:
         return [t.schema() for t in self.tools]
 
+    def _get_tool(self, name: str) -> Tool | None:
+        return self._tools_by_name.get(name)
+
     def chat(self, user_input: str, on_token=None, on_tool=None) -> str:
         """Process one user message. May involve multiple LLM/tool rounds."""
         self.messages.append({"role": "user", "content": user_input})
         self.context.maybe_compress(self.messages, self.llm)
 
         for _ in range(self.max_rounds):
-            resp = self.llm.chat(
-                messages=self._full_messages(),
-                tools=self._tool_schemas(),
-                on_token=on_token,
-            )
+            resp = None
+            with StreamingToolExecutor(
+                tool_lookup=self._get_tool,
+                execute_tool=self._exec_tool,
+                on_tool=on_tool,
+            ) as executor:
+                for event in self.llm.stream_chat(
+                    messages=self._full_messages(),
+                    tools=self._tool_schemas(),
+                    on_token=on_token,
+                ):
+                    if event.type == "tool_call_ready" and event.tool_call is not None:
+                        executor.submit(event.tool_index or 0, event.tool_call)
+                    elif event.type == "done":
+                        resp = event.response
 
-            # no tool calls -> LLM is done, return text
-            if not resp.tool_calls:
+                if resp is None:
+                    return "(empty model response)"
+
+                # no tool calls -> LLM is done, return text
+                if not resp.tool_calls:
+                    self.last_runtime_trace = executor.traces
+                    self.messages.append(resp.message)
+                    return resp.content
+
+                # tool calls -> append assistant message, then feed tool results back
                 self.messages.append(resp.message)
-                return resp.content
+                results = executor.results_in_order(resp.tool_calls)
+                self.last_runtime_trace = executor.traces
 
-            # tool calls -> execute (parallel when multiple, like Claude Code's
-            # StreamingToolExecutor which runs independent tools concurrently)
-            self.messages.append(resp.message)
-
-            if len(resp.tool_calls) == 1:
-                tc = resp.tool_calls[0]
-                if on_tool:
-                    on_tool(tc.name, tc.arguments)
-                result = self._exec_tool(tc)
-                self.messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": result,
-                })
-            else:
-                # parallel execution for multiple tool calls
-                results = self._exec_tools_parallel(resp.tool_calls, on_tool)
-                for tc, result in zip(resp.tool_calls, results):
-                    self.messages.append({
+                self.messages.extend(
+                    {
                         "role": "tool",
                         "tool_call_id": tc.id,
                         "content": result,
-                    })
+                    }
+                    for tc, result in results
+                )
 
             # compress if tool outputs are big
             self.context.maybe_compress(self.messages, self.llm)
@@ -92,7 +102,7 @@ class Agent:
 
     def _exec_tool(self, tc) -> str:
         """Execute a single tool call, returning the result string."""
-        tool = get_tool(tc.name)
+        tool = self._get_tool(tc.name)
         if tool is None:
             return f"Error: unknown tool '{tc.name}'"
         try:
