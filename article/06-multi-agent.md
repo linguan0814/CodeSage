@@ -79,7 +79,7 @@ const subAgentTools = parentTools.filter(t => t.name !== 'agent')
 2. **调试地狱。** 两层（主 + 子）的调试已经够复杂了。三层嵌套的 Agent 之间传递上下文，出了问题你根本不知道哪一层搞的。
 3. **收益递减。** 实际使用中，两层几乎能覆盖所有场景。需要三层嵌套的任务通常应该被拆解成多个独立任务，而不是用更深的 Agent 树。
 
-CoreSage 也做了同样的设计：`AgentTool.execute()` 创建子 Agent 时，工具列表过滤掉 `agent`。
+CodeSage 也做了同样的设计：`AgentTool.execute()` 创建子 Agent 时，工具列表过滤掉 `agent`。
 
 ---
 
@@ -113,7 +113,7 @@ CoreSage 也做了同样的设计：`AgentTool.execute()` 创建子 Agent 时，
 
 主 Agent 看到的只是这段总结，不知道子 Agent 中间读了什么文件、做了什么思考。这很好——主 Agent 不需要知道这些细节，它只需要子任务的结论来做下一步决策。
 
-CoreSage 也限制了子 Agent 结果的长度（5000 字符上限），防止撑爆主 Agent 的上下文。
+CodeSage 也限制了子 Agent 结果的长度（5000 字符上限），防止撑爆主 Agent 的上下文。
 
 ---
 
@@ -155,13 +155,13 @@ built-in/                       → 6 种内置 Agent 类型定义
 
 有意思的是 `exploreAgent`——它的工具列表里**没有任何写工具**（没有 edit_file、write_file、bash）。只有 read_file、grep、glob。这保证了探索型子 Agent 不会意外修改代码。你让它"研究一下这个代码库的架构"，它只能看不能改。
 
-CoreSage 目前只有一种 Agent 类型（通用型），但你可以在 `Agent.__init__` 里传不同的工具列表来模拟：
+CodeSage 目前只有一种 Agent 类型（通用型），但你可以在 `Agent.__init__` 里传不同的工具列表来模拟：
 
 ```python
 # 只读 Agent
-from coresage.tools.read import ReadFileTool
-from coresage.tools.grep import GrepTool
-from coresage.tools.glob_tool import GlobTool
+from codesage.tools.read import ReadFileTool
+from codesage.tools.grep import GrepTool
+from codesage.tools.glob_tool import GlobTool
 
 explore_agent = Agent(llm=llm, tools=[ReadFileTool(), GrepTool(), GlobTool()])
 ```
@@ -190,4 +190,4 @@ sendMessage({ to: "tester", content: "I just refactored auth.py, please write te
 
 ---
 
-> 本文是 [Claude Code 源码导读](00-index.md) 系列第 6 篇。配套实现：[CoreSage](https://github.com/he-yufeng/CoreSage)
+> 本文是 [Claude Code 源码导读](00-index.md) 系列第 6 篇。配套实现：[CodeSage](https://github.com/he-yufeng/CodeSage)

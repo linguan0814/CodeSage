@@ -137,7 +137,7 @@ The following six articles will delve deeper into each of these:
 - Article 6: Multi-Agent Collaboration System
 - Article 7: Unreleased features behind Feature Flag
 
-I also replicated these core design patterns in 1300 lines of Python: [CoreSage](https://github.com/he-yufeng/CoreSage). Each article will explain the source code and the CoreSage implementation.
+I also replicated these core design patterns in 1300 lines of Python: [CodeSage](https://github.com/he-yufeng/CodeSage). Each article will explain the source code and the CodeSage implementation.
 
 ---
 

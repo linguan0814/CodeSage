@@ -95,4 +95,4 @@ These directions are currently unexplored areas for the open-source community.
 
 ---
 
-> This article is the 7th in the [Claude Code Source Code Guide](00-index_EN.md) series. This article is accompanied by the implementation: [CoreSage](https://github.com/he-yufeng/CoreSage).
+> This article is the 7th in the [Claude Code Source Code Guide](00-index_EN.md) series. This article is accompanied by the implementation: [CodeSage](https://github.com/he-yufeng/CodeSage).

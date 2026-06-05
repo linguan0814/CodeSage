@@ -1,5 +1,5 @@
-from coresage import session as session_module
-from coresage.session import load_session, save_session
+from codesage import session as session_module
+from codesage.session import load_session, save_session
 
 
 def test_default_session_ids_do_not_collide(tmp_path, monkeypatch):

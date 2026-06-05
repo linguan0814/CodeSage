@@ -1,23 +1,23 @@
 # CodeSage
 
-CodeSage is a fork of CoreSage focused on local repository understanding, tool-based code editing, patch review, test-driven repair, and Chinese developer experience. The original CoreSage materials are kept below for attribution and continuity.
+CodeSage focuses on local repository understanding, tool-based code editing, patch review, test-driven repair, and Chinese developer experience. The upstream project materials are kept below for attribution and continuity.
 
 ## Acknowledgement
 
-CodeSage is initially developed based on CoreSage by Yufeng He and is inspired by Claude Code.
+CodeSage is initially developed from Yufeng He's minimal Claude Code-inspired terminal coding-agent architecture.
 This project focuses on extending a minimal terminal coding-agent architecture with repository understanding, patch review, test-driven repair, and Chinese developer experience.
 
 ---
 
-# CoreSage
+# CodeSage
 
 > Formerly **NanoCoder** — renamed to avoid confusion with [Nano-Collective/nanocoder](https://github.com/Nano-Collective/nanocoder). All links from the old repo redirect here automatically.
 
 
-[![PyPI](https://img.shields.io/pypi/v/coresage)](https://pypi.org/project/coresage/)
+[![PyPI](https://img.shields.io/pypi/v/codesage)](https://pypi.org/project/codesage/)
 [![Python](https://img.shields.io/badge/python-3.10+-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Tests](https://github.com/he-yufeng/CoreSage/actions/workflows/ci.yml/badge.svg)](https://github.com/he-yufeng/CoreSage/actions)
+[![Tests](https://github.com/he-yufeng/CodeSage/actions/workflows/ci.yml/badge.svg)](https://github.com/he-yufeng/CodeSage/actions)
 
 [中文](README_CN.md) | [English](README.md) | [Claude Code Architecture Deep Dive (7 articles)](article/)
 
@@ -25,12 +25,12 @@ This project focuses on extending a minimal terminal coding-agent architecture w
 
 I spent two days reverse-engineering the leaked Claude Code source — all half a million lines. Then I stripped it down to the load-bearing walls and rebuilt them in Python. The result: **every key architectural pattern from Claude Code, in a codebase you can read in one sitting.**
 
-CoreSage is not another AI coding tool. It's a **blueprint** — the [nanoGPT](https://github.com/karpathy/nanoGPT) of coding agents. Read it, fork it, build your own.
+CodeSage is not another AI coding tool. It's a **blueprint** — the [nanoGPT](https://github.com/karpathy/nanoGPT) of coding agents. Read it, fork it, build your own.
 
 ---
 
 ```
-$ coresage -m kimi-k2.5
+$ codesage -m kimi-k2.5
 
 You > read main.py and fix the broken import
 
@@ -50,7 +50,7 @@ Fixed: halper → helper.
 
 Claude Code's 512K lines distilled into ~1,400 lines across 7 patterns that actually matter:
 
-| Pattern | Claude Code | CoreSage |
+| Pattern | Claude Code | CodeSage |
 |---|---|---|
 | Search-and-replace editing (unique match + diff) | FileEditTool | `tools/edit.py` — 70 lines |
 | Parallel tool execution | StreamingToolExecutor (530 lines) | `agent.py` — ThreadPool |
@@ -65,7 +65,7 @@ Every pattern is a real, runnable implementation — not a diagram or a blog pos
 ## Install
 
 ```bash
-pip install coresage
+pip install codesage
 ```
 
 Pick your model — any OpenAI-compatible API works. You can `export` env vars or drop a `.env` file in your project root:
@@ -73,30 +73,30 @@ Pick your model — any OpenAI-compatible API works. You can `export` env vars o
 ```bash
 # Kimi K2.5
 export OPENAI_API_KEY=your-key OPENAI_BASE_URL=https://api.moonshot.ai/v1
-coresage -m kimi-k2.5
+codesage -m kimi-k2.5
 
 # Claude Opus 4.6 (via OpenRouter)
 export OPENAI_API_KEY=your-key OPENAI_BASE_URL=https://openrouter.ai/api/v1
-coresage -m anthropic/claude-opus-4-6
+codesage -m anthropic/claude-opus-4-6
 
 # OpenAI GPT-5
 export OPENAI_API_KEY=sk-...
-coresage -m gpt-5
+codesage -m gpt-5
 
 # DeepSeek V3
 export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://api.deepseek.com
-coresage -m deepseek-chat
+codesage -m deepseek-chat
 
 # Qwen 3.5
 export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-coresage -m qwen-max
+codesage -m qwen-max
 
 # Ollama (local)
 export OPENAI_API_KEY=ollama OPENAI_BASE_URL=http://localhost:11434/v1
-coresage -m qwen3:32b
+codesage -m qwen3:32b
 
 # One-shot mode
-coresage -p "add error handling to parse_config()"
+codesage -p "add error handling to parse_config()"
 ```
 
 ### Non-OpenAI providers (Bedrock, Vertex, Cohere, …)
@@ -104,12 +104,12 @@ coresage -p "add error handling to parse_config()"
 For providers without an OpenAI-compatible endpoint, install the optional LiteLLM extra:
 
 ```bash
-pip install 'coresage[litellm]'
+pip install 'codesage[litellm]'
 
-export CORESAGE_PROVIDER=litellm
-export CORESAGE_MODEL=anthropic/claude-3-haiku   # any LiteLLM model string
+export CODESAGE_PROVIDER=litellm
+export CODESAGE_MODEL=anthropic/claude-3-haiku   # any LiteLLM model string
 export ANTHROPIC_API_KEY=sk-ant-...
-coresage
+codesage
 ```
 
 LiteLLM routes through to 100+ providers (Bedrock, Vertex AI, Cohere, Groq, Replicate, Anyscale, etc.) using one model-string convention. The default `openai` backend is unchanged.
@@ -119,7 +119,7 @@ LiteLLM routes through to 100+ providers (Bedrock, Vertex AI, Cohere, Groq, Repl
 The whole thing fits in your head:
 
 ```
-coresage/
+codesage/
 ├── cli.py            REPL + commands               218 lines
 ├── agent.py          Agent loop + parallel tools    122 lines
 ├── llm.py            Streaming client + retry       156 lines
@@ -140,7 +140,7 @@ coresage/
 ## Use as a Library
 
 ```python
-from coresage import Agent, LLM
+from codesage import Agent, LLM
 
 llm = LLM(model="kimi-k2.5", api_key="your-key", base_url="https://api.moonshot.ai/v1")
 agent = Agent(llm=llm)
@@ -150,7 +150,7 @@ response = agent.chat("find all TODO comments in this project and list them")
 ## Add Your Own Tools (~20 lines)
 
 ```python
-from coresage.tools.base import Tool
+from codesage.tools.base import Tool
 
 class HttpTool(Tool):
     name = "http"
@@ -176,11 +176,11 @@ class HttpTool(Tool):
 quit             Exit
 ```
 
-Saved session IDs are sanitized before they become filenames, so resume data stays inside `~/.coresage/sessions`.
+Saved session IDs are sanitized before they become filenames, so resume data stays inside `~/.codesage/sessions`.
 
 ## How It Compares
 
-|  | Claude Code | Claw-Code | Aider | CoreSage |
+|  | Claude Code | Claw-Code | Aider | CodeSage |
 |---|---|---|---|---|
 | Code | 512K lines (closed) | 100K+ lines | 50K+ lines | **~1,400 lines** |
 | Models | Anthropic only | Multi | Multi | **Any OpenAI-compatible** |
@@ -189,20 +189,20 @@ Saved session IDs are sanitized before they become filenames, so resume data sta
 
 ## The Deep Dive
 
-I wrote [7 articles](article/) breaking down Claude Code's architecture — the agent loop, tool system, context compression, streaming executor, multi-agent, and 44 hidden feature flags. If you want to understand *why* CoreSage is designed this way, start there.
+I wrote [7 articles](article/) breaking down Claude Code's architecture — the agent loop, tool system, context compression, streaming executor, multi-agent, and 44 hidden feature flags. If you want to understand *why* CodeSage is designed this way, start there.
 
 ## FAQ
 
-**Does CoreSage support Skills / Subagents / MCP?**
+**Does CodeSage support Skills / Subagents / MCP?**
 
-No, and that's intentional. CoreSage is the minimal runnable core — agent loop, tools, streaming, compaction. Skills, Subagents, MCP, hooks, and plugins are upper-layer features that Claude Code layers on top; if CoreSage had them too it would stop being a teaching artifact. The architecture articles above cover how those systems work in Claude Code, so you can add them yourself if you need to.
+No, and that's intentional. CodeSage is the minimal runnable core — agent loop, tools, streaming, compaction. Skills, Subagents, MCP, hooks, and plugins are upper-layer features that Claude Code layers on top; if CodeSage had them too it would stop being a teaching artifact. The architecture articles above cover how those systems work in Claude Code, so you can add them yourself if you need to.
 
 If you want Skills specifically, the recipe is small: scan `~/.claude/skills/*.md` at startup, list their titles in the system prompt, and let the agent ask for a skill by name before you inline that file's body into the conversation.
 
 ## Related Projects
 
 - **[CodeJoust](https://github.com/he-yufeng/CodeJoust)** — a CLI arena that races Claude Code, aider, Codex, and Gemini (Cursor + OpenHands next) on the same bug in isolated git worktrees, scores by tests+cost+diff+time, hands you the winning patch. If you ever wondered *which* AI coding CLI is actually better for your task, CodeJoust answers it empirically.
-- **[AnyCoder](https://github.com/he-yufeng/AnyCoder)** — a practical terminal AI coding agent built on the same architecture as CoreSage but with litellm, session persistence, and 100+ model support. Use this one if you want a tool; use CoreSage if you want to read source.
+- **[AnyCoder](https://github.com/he-yufeng/AnyCoder)** — a practical terminal AI coding agent built on the same architecture as CodeSage but with litellm, session persistence, and 100+ model support. Use this one if you want a tool; use CodeSage if you want to read source.
 - **[LiteBench](https://github.com/he-yufeng/LiteBench)** — one-command LLM / agent benchmark. Ships 7 built-in tasks (HumanEval/GSM8K/MMLU/...) and YAML-defined custom tasks, with a single-file HTML dashboard.
 - **[RepoWiki](https://github.com/he-yufeng/RepoWiki)** — open-source DeepWiki alternative. `pip install repowiki`, one command to turn any local or GitHub repo into a wiki with dependency graph, architecture diagram, and LLM-generated module pages.
 

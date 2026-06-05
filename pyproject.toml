@@ -36,15 +36,14 @@ dependencies = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["coresage"]
+packages = ["codesage"]
 
 [project.optional-dependencies]
 litellm = ["litellm>=1.60.0,<2.0.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
-codesage = "coresage.cli:main"
-coresage = "coresage.cli:main"
+codesage = "codesage.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/linguan0814/CodeSage"

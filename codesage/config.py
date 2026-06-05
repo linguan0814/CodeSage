@@ -41,17 +41,17 @@ class Config:
         _load_dotenv()
         # pick up common env vars automatically
         api_key = (
-            os.getenv("CORESAGE_API_KEY")
+            os.getenv("CODESAGE_API_KEY")
             or os.getenv("OPENAI_API_KEY")
             or os.getenv("DEEPSEEK_API_KEY")
             or ""
         )
         return cls(
-            model=os.getenv("CORESAGE_MODEL", "gpt-4o"),
+            model=os.getenv("CODESAGE_MODEL", "gpt-4o"),
             api_key=api_key,
-            base_url=os.getenv("OPENAI_BASE_URL") or os.getenv("CORESAGE_BASE_URL"),
-            max_tokens=int(os.getenv("CORESAGE_MAX_TOKENS", "4096")),
-            temperature=float(os.getenv("CORESAGE_TEMPERATURE", "0")),
-            max_context_tokens=int(os.getenv("CORESAGE_MAX_CONTEXT", "128000")),
-            provider=os.getenv("CORESAGE_PROVIDER", "openai"),
+            base_url=os.getenv("OPENAI_BASE_URL") or os.getenv("CODESAGE_BASE_URL"),
+            max_tokens=int(os.getenv("CODESAGE_MAX_TOKENS", "4096")),
+            temperature=float(os.getenv("CODESAGE_TEMPERATURE", "0")),
+            max_context_tokens=int(os.getenv("CODESAGE_MAX_CONTEXT", "128000")),
+            provider=os.getenv("CODESAGE_PROVIDER", "openai"),
         )

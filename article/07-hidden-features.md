@@ -95,4 +95,4 @@ Bridge Mode 让 Claude Code 可以被远程控制——一个在云端运行的 
 
 ---
 
-> 本文是 [Claude Code 源码导读](00-index.md) 系列第 7 篇。配套实现：[CoreSage](https://github.com/he-yufeng/CoreSage)
+> 本文是 [Claude Code 源码导读](00-index.md) 系列第 7 篇。配套实现：[CodeSage](https://github.com/he-yufeng/CodeSage)

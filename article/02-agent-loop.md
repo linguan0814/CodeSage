@@ -93,7 +93,7 @@ function buildSystemPrompt(context) {
 
 有意思的一点：源码里有大量 `@[MODEL LAUNCH]` 注释，每一个都是"当某个新模型发布时需要修改的地方"。其中关于 Capybara 的有好几条，包括"v8 版本的虚假声明率 29-30%，需要在 prompt 层面修补"。说明新模型的行为矫正是在系统提示词层面做的，不是在模型层面。
 
-CoreSage 的 `prompt.py` 是这个机制的极简版（35 行）：根据当前工作目录、OS 信息、可用工具列表动态拼接。没有模型特定修正和 Skill 加载，但核心思路一样。
+CodeSage 的 `prompt.py` 是这个机制的极简版（35 行）：根据当前工作目录、OS 信息、可用工具列表动态拼接。没有模型特定修正和 Skill 加载，但核心思路一样。
 
 ---
 
@@ -153,7 +153,7 @@ class StreamingToolExecutor {
 
 效果：假设 LLM 一次返回三个工具调用——读文件 A（200ms）、读文件 B（150ms）、跑测试（2s）。串行执行总共 2350ms。StreamingToolExecutor 下，三个工具在 LLM 还在生成的时候就已经开始跑了，实际延迟接近于 max(200, 150, 2000) = 2000ms，甚至更短（因为工具执行时间被 LLM 生成时间"吸收"了）。
 
-CoreSage 用了一个折中方案：不做流式解析，但当 LLM 一次返回多个 tool_calls 时，用 `ThreadPoolExecutor` 并行执行。损失了"在 LLM 生成期间就开始执行"的优势，但保留了"多工具并行"的收益。大概十几行代码。
+CodeSage 用了一个折中方案：不做流式解析，但当 LLM 一次返回多个 tool_calls 时，用 `ThreadPoolExecutor` 并行执行。损失了"在 LLM 生成期间就开始执行"的优势，但保留了"多工具并行"的收益。大概十几行代码。
 
 ---
 
@@ -184,7 +184,7 @@ CoreSage 用了一个折中方案：不做流式解析，但当 LLM 一次返回
 
 这才是"agentic"的核心含义：Agent 遇到问题时自己想办法，而不是转头问人。
 
-CoreSage 的 `agent.py` 实现了工具异常捕获喂回 LLM 和 max_rounds 限制，但没有做 API 层面的重试和 fallback（这些在不同 LLM provider 之间差异太大，放在上层处理更合适）。
+CodeSage 的 `agent.py` 实现了工具异常捕获喂回 LLM 和 max_rounds 限制，但没有做 API 层面的重试和 fallback（这些在不同 LLM provider 之间差异太大，放在上层处理更合适）。
 
 ---
 
@@ -206,7 +206,7 @@ type QueryEngineConfig = {
 }
 ```
 
-CoreSage 用 `max_rounds=50` 做了轮次限制，没做美元预算（多 provider 环境下费率不统一，不好算）。
+CodeSage 用 `max_rounds=50` 做了轮次限制，没做美元预算（多 provider 环境下费率不统一，不好算）。
 
 ---
 
@@ -230,8 +230,8 @@ CoreSage 用 `max_rounds=50` 做了轮次限制，没做美元预算（多 provi
 4. **轮次预算**，防止 LLM 无限循环
 5. **系统提示词动态拼装**，同一个 Agent 在不同环境下有不同行为
 
-这些设计模式我在 CoreSage 里都做了最小实现（`agent.py` 110 行）。如果你想看它们在生产代码里长什么样，`query.ts` 是最好的教材。
+这些设计模式我在 CodeSage 里都做了最小实现（`agent.py` 110 行）。如果你想看它们在生产代码里长什么样，`query.ts` 是最好的教材。
 
 ---
 
-> 本文是 [Claude Code 源码导读](00-index.md) 系列第 2 篇。配套实现：[CoreSage](https://github.com/he-yufeng/CoreSage)
+> 本文是 [Claude Code 源码导读](00-index.md) 系列第 2 篇。配套实现：[CodeSage](https://github.com/he-yufeng/CodeSage)
