@@ -46,3 +46,10 @@ The legacy `chat()` API remains available. It now consumes `stream_chat()` and
 returns the final `LLMResponse`, so existing callers keep working. The eager
 path is used by `Agent.chat()`, which means terminal sessions get early tool
 execution without changing the public library API.
+
+For experiments, the CLI exposes both paths:
+
+- `--no-stream-tools` uses the blocking compatibility loop.
+- `--max-parallel-tools N` controls the executor pool.
+- `--trace-runtime` prints the latest ready/start/end timeline.
+- `/runtime` and `/trace` inspect the active runtime from the REPL.

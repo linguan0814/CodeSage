@@ -30,6 +30,10 @@ def _parse_args():
     p.add_argument("--api-key", help="API key (default: $OPENAI_API_KEY)")
     p.add_argument("-p", "--prompt", help="One-shot prompt (non-interactive mode)")
     p.add_argument("-r", "--resume", metavar="ID", help="Resume a saved session")
+    p.add_argument("--stream-tools", action="store_true", default=True, help="Execute tools as soon as streamed arguments are ready")
+    p.add_argument("--no-stream-tools", action="store_false", dest="stream_tools", help="Wait for full model responses before executing tools")
+    p.add_argument("--max-parallel-tools", type=int, default=8, help="Maximum parallel tool executions")
+    p.add_argument("--trace-runtime", action="store_true", help="Show runtime trace after each response")
     p.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
     return p.parse_args()
 
@@ -72,7 +76,12 @@ def main():
         temperature=config.temperature,
         max_tokens=config.max_tokens,
     )
-    agent = Agent(llm=llm, max_context_tokens=config.max_context_tokens)
+    agent = Agent(
+        llm=llm,
+        max_context_tokens=config.max_context_tokens,
+        stream_tools=args.stream_tools,
+        max_parallel_tools=args.max_parallel_tools,
+    )
 
     # resume saved session
     if args.resume:
@@ -90,14 +99,14 @@ def main():
 
     # one-shot mode
     if args.prompt:
-        _run_once(agent, args.prompt)
+        _run_once(agent, args.prompt, trace_runtime=args.trace_runtime)
         return
 
     # interactive REPL
-    _repl(agent, config)
+    _repl(agent, config, trace_runtime=args.trace_runtime)
 
 
-def _run_once(agent: Agent, prompt: str):
+def _run_once(agent: Agent, prompt: str, trace_runtime: bool = False):
     """Non-interactive: run one prompt and exit."""
     def on_token(tok):
         print(tok, end="", flush=True)
@@ -107,9 +116,11 @@ def _run_once(agent: Agent, prompt: str):
 
     agent.chat(prompt, on_token=on_token, on_tool=on_tool)
     print()
+    if trace_runtime:
+        _show_trace(agent)
 
 
-def _repl(agent: Agent, config: Config):
+def _repl(agent: Agent, config: Config, trace_runtime: bool = False):
     """Interactive read-eval-print loop."""
     console.print(Panel(
         f"[bold]CodeSage[/bold] v{__version__}\n"
@@ -167,6 +178,16 @@ def _repl(agent: Agent, config: Config):
             if cost is not None:
                 line += f"  (~${cost:.4f})"
             console.print(line)
+            continue
+        if user_input == "/runtime":
+            mode = "streaming" if agent.stream_tools else "blocking"
+            console.print(
+                f"Runtime: [cyan]{mode}[/cyan]  "
+                f"max parallel tools: [cyan]{agent.max_parallel_tools}[/cyan]"
+            )
+            continue
+        if user_input == "/trace":
+            _show_trace(agent)
             continue
         if user_input == "/model" or user_input.startswith("/model "):
             new_model = user_input[7:].strip() if user_input.startswith("/model ") else ""
@@ -227,6 +248,8 @@ def _repl(agent: Agent, config: Config):
             else:
                 # response wasn't streamed (came after tool calls)
                 console.print(Markdown(response))
+            if trace_runtime:
+                _show_trace(agent)
         except KeyboardInterrupt:
             console.print("\n[yellow]Interrupted.[/yellow]")
         except Exception as e:
@@ -241,6 +264,8 @@ def _show_help():
         "  /model         Show current model\n"
         "  /model <name>  Switch model mid-conversation\n"
         "  /tokens        Show token usage\n"
+        "  /runtime       Show runtime execution mode\n"
+        "  /trace         Show last runtime tool timeline\n"
         "  /compact       Compress conversation context\n"
         "  /diff          Show files modified this session\n"
         "  /save          Save session to disk\n"
@@ -258,3 +283,21 @@ def _show_help():
 def _brief(kwargs: dict, maxlen: int = 80) -> str:
     s = ", ".join(f"{k}={repr(v)[:40]}" for k, v in kwargs.items())
     return s[:maxlen] + ("..." if len(s) > maxlen else "")
+
+
+def _show_trace(agent: Agent):
+    traces = getattr(agent, "last_runtime_trace", None) or []
+    if not traces:
+        console.print("[dim]No runtime trace for the last response.[/dim]")
+        return
+
+    first = min(t.ready_at for t in traces)
+    console.print("[bold]Runtime trace:[/bold]")
+    for t in traces:
+        ready_ms = (t.ready_at - first) * 1000
+        start_ms = ((t.started_at or t.ready_at) - first) * 1000
+        end_ms = ((t.ended_at or t.started_at or t.ready_at) - first) * 1000
+        console.print(
+            f"  [{t.index}] [cyan]{t.name}[/cyan] "
+            f"{t.mode} ready={ready_ms:.0f}ms start={start_ms:.0f}ms end={end_ms:.0f}ms"
+        )
