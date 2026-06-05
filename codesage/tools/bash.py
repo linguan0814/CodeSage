@@ -28,6 +28,27 @@ _DANGEROUS_PATTERNS = [
     (r"\bwget\b.*\|\s*(sudo\s+)?bash", "pipe wget to bash"),
 ]
 
+_INTERACTIVE_PATTERNS = [
+    (r"^\s*(vim|vi|nano|less|more|top|htop|ssh)\b", "interactive terminal command"),
+    (r"^\s*python(3)?\s*$", "interactive python shell"),
+    (r"^\s*node\s*$", "interactive node shell"),
+]
+
+_WRITE_PATTERNS = [
+    r"\b(rm|mv|cp|chmod|chown|mkdir|touch)\b",
+    r"\b(git\s+commit|git\s+push|git\s+reset|git\s+checkout)\b",
+    r">\s*[^&]",
+    r"\bsed\s+-i\b",
+]
+
+_READ_PATTERNS = [
+    r"\b(cat|head|tail|ls|pwd|find|stat)\b",
+]
+
+_SEARCH_PATTERNS = [
+    r"\b(grep|rg|ag)\b",
+]
+
 
 class BashTool(Tool):
     name = "bash"
@@ -56,6 +77,8 @@ class BashTool(Tool):
         warning = _check_dangerous(command)
         if warning:
             return f"⚠ Blocked: {warning}\nCommand: {command}\nIf intentional, modify the command to be more specific."
+        if _classify_command(command) == "interactive":
+            return f"Blocked: interactive command is not supported.\nCommand: {command}"
 
         # use tracked working directory
         cwd = _cwd or os.getcwd()
@@ -98,6 +121,22 @@ def _check_dangerous(cmd: str) -> str | None:
         if re.search(pattern, cmd):
             return reason
     return None
+
+
+def _classify_command(cmd: str) -> str:
+    """Classify a shell command for permission and scheduling decisions."""
+    for pattern, _reason in _INTERACTIVE_PATTERNS:
+        if re.search(pattern, cmd):
+            return "interactive"
+    if _check_dangerous(cmd):
+        return "dangerous"
+    if any(re.search(pattern, cmd) for pattern in _WRITE_PATTERNS):
+        return "write"
+    if any(re.search(pattern, cmd) for pattern in _SEARCH_PATTERNS):
+        return "search"
+    if any(re.search(pattern, cmd) for pattern in _READ_PATTERNS):
+        return "read"
+    return "unknown"
 
 
 def _update_cwd(command: str, current_cwd: str):

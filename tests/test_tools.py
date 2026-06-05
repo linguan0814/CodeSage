@@ -61,6 +61,22 @@ def test_bash_blocks_curl_pipe():
     assert "Blocked" in r
 
 
+def test_bash_blocks_interactive_commands():
+    bash = get_tool("bash")
+    r = bash.execute(command="vim README.md")
+    assert "interactive command" in r
+
+
+def test_bash_classifies_commands():
+    from codesage.tools.bash import _classify_command
+
+    assert _classify_command("rg TODO") == "search"
+    assert _classify_command("cat README.md") == "read"
+    assert _classify_command("touch new-file.txt") == "write"
+    assert _classify_command("python") == "interactive"
+    assert _classify_command("rm -rf /") == "dangerous"
+
+
 def test_bash_truncates_long_output():
     bash = get_tool("bash")
     r = bash.execute(command=f'"{sys.executable}" -c "print(\'x\' * 20000)"')

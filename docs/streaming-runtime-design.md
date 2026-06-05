@@ -40,6 +40,14 @@ The agent loop consumes these events with `StreamingToolExecutor`:
 This keeps the implementation small while preserving the important runtime
 idea: overlap model generation with useful local work.
 
+## Tool Safety
+
+Tools expose scheduling metadata on the base interface. File reads, grep, and
+glob are marked read-only and concurrency-safe. Bash remains exclusive and adds
+a command classifier for search/read/write/dangerous/interactive operations.
+Interactive commands are rejected before execution; dangerous commands continue
+to be blocked and returned as tool results.
+
 ## Compatibility
 
 The legacy `chat()` API remains available. It now consumes `stream_chat()` and
