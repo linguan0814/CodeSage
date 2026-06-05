@@ -3,6 +3,7 @@
 import sys
 import os
 import argparse
+import time
 
 from rich.console import Console
 from rich.markdown import Markdown
@@ -21,6 +22,16 @@ console = Console()
 
 
 def _parse_args():
+    if len(sys.argv) > 1 and sys.argv[1] == "bench-runtime":
+        p = argparse.ArgumentParser(
+            prog="codesage bench-runtime",
+            description="Benchmark blocking vs streaming tool execution.",
+        )
+        p.add_argument("--iterations", type=int, default=5)
+        args = p.parse_args(sys.argv[2:])
+        args.bench_runtime = True
+        return args
+
     p = argparse.ArgumentParser(
         prog="codesage",
         description="A Claude Code-inspired terminal coding agent for local repository understanding, tool-based code editing, and test-driven repair.",
@@ -35,11 +46,17 @@ def _parse_args():
     p.add_argument("--max-parallel-tools", type=int, default=8, help="Maximum parallel tool executions")
     p.add_argument("--trace-runtime", action="store_true", help="Show runtime trace after each response")
     p.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
-    return p.parse_args()
+    args = p.parse_args()
+    args.bench_runtime = False
+    return args
 
 
 def main():
     args = _parse_args()
+    if args.bench_runtime:
+        _bench_runtime(iterations=args.iterations)
+        return
+
     config = Config.from_env()
     if not args.model:
         config.model = os.getenv("CODESAGE_MODEL") or "gpt-4o"
@@ -301,3 +318,60 @@ def _show_trace(agent: Agent):
             f"  [{t.index}] [cyan]{t.name}[/cyan] "
             f"{t.mode} ready={ready_ms:.0f}ms start={start_ms:.0f}ms end={end_ms:.0f}ms"
         )
+
+
+def _bench_runtime(iterations: int = 5):
+    from .llm import ToolCall
+    from .runtime import StreamingToolExecutor
+    from .tools.base import Tool
+
+    class SleepReadTool(Tool):
+        name = "sleep_read"
+        description = "Synthetic read tool"
+        parameters = {"type": "object", "properties": {}, "required": []}
+        read_only = True
+        concurrency_safe = True
+
+        def execute(self):
+            time.sleep(0.10)
+            return "ok"
+
+    tool = SleepReadTool()
+    calls = [
+        ToolCall(id="r1", name="sleep_read", arguments={}),
+        ToolCall(id="r2", name="sleep_read", arguments={}),
+        ToolCall(id="r3", name="sleep_read", arguments={}),
+    ]
+
+    def lookup(name):
+        return tool if name == tool.name else None
+
+    def execute(tc):
+        return tool.execute(**tc.arguments)
+
+    blocking_times = []
+    streaming_times = []
+    for _ in range(iterations):
+        start = time.monotonic()
+        time.sleep(0.20)  # model generation completes before tools start
+        with StreamingToolExecutor(lookup, execute, max_workers=3) as executor:
+            executor.results_in_order(calls)
+        blocking_times.append(time.monotonic() - start)
+
+        start = time.monotonic()
+        with StreamingToolExecutor(lookup, execute, max_workers=3) as executor:
+            for index, call in enumerate(calls):
+                executor.submit(index, call)
+            time.sleep(0.20)  # model keeps generating while tools run
+            executor.results_in_order(calls)
+        streaming_times.append(time.monotonic() - start)
+
+    blocking_avg = sum(blocking_times) / len(blocking_times)
+    streaming_avg = sum(streaming_times) / len(streaming_times)
+    improvement = (blocking_avg - streaming_avg) / blocking_avg * 100
+
+    console.print("[bold]Runtime benchmark[/bold]")
+    console.print(f"Iterations: [cyan]{iterations}[/cyan]")
+    console.print(f"Blocking average:  [cyan]{blocking_avg * 1000:.1f}ms[/cyan]")
+    console.print(f"Streaming average: [cyan]{streaming_avg * 1000:.1f}ms[/cyan]")
+    console.print(f"Latency reduction: [green]{improvement:.1f}%[/green]")
