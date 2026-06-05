@@ -17,6 +17,7 @@ from .tools.agent import AgentTool
 from .prompt import system_prompt
 from .context import ContextManager
 from .runtime import StreamingToolExecutor
+from .memory import format_memory_for_prompt, load_memory
 
 
 class Agent:
@@ -36,7 +37,8 @@ class Agent:
         self.max_rounds = max_rounds
         self.stream_tools = stream_tools
         self.max_parallel_tools = max_parallel_tools
-        self._system = system_prompt(self.tools)
+        self.memory_bundle = load_memory()
+        self._system = system_prompt(self.tools, memory=format_memory_for_prompt(self.memory_bundle))
         self._tools_by_name = {t.name: t for t in self.tools}
         self.last_runtime_trace = []
 

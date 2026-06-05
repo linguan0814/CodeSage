@@ -2,12 +2,15 @@
 
 import os
 import platform
+from .memory import format_memory_for_prompt, load_memory
 
 
-def system_prompt(tools) -> str:
+def system_prompt(tools, memory: str | None = None) -> str:
     cwd = os.getcwd()
     tool_list = "\n".join(f"- **{t.name}**: {t.description}" for t in tools)
     uname = platform.uname()
+    memory_text = memory if memory is not None else format_memory_for_prompt(load_memory(cwd))
+    memory_section = f"\n# Memory\n{memory_text}\n" if memory_text else ""
 
     return f"""\
 You are CodeSage, an AI coding assistant running in the user's terminal.
@@ -20,6 +23,7 @@ You help with software engineering: writing code, fixing bugs, refactoring, expl
 
 # Tools
 {tool_list}
+{memory_section}
 
 # Rules
 1. **Read before edit.** Always read a file before modifying it.
