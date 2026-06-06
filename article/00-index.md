@@ -15,15 +15,3 @@
 5. **[边想边做](05-streaming-executor.md)** — StreamingToolExecutor 如何在模型还没说完的时候就开始执行工具。
 6. **[当一个 Claude 不够用](06-multi-agent.md)** — 多 Agent 协作系统：子代理生成、Worktree 隔离、团队编排。
 7. **[Feature Flag 背后的秘密](07-hidden-features.md)** — 44 个未发布功能的技术细节：KAIROS 永驻模式、Buddy 宠物系统、Voice Mode、Bridge Mode。
-
-## 配套项目
-
-这些文章中讨论的核心架构模式，我用 1300 行 Python 做了一个可运行的参考实现：[CodeSage](https://github.com/he-yufeng/CodeSage)。代码和文章可以对照着看。
-
-## 完整版
-
-如果你想要更详尽的版本（16 篇、16 万字、覆盖构建系统到 MCP 协议的每个子系统），完整导读在[这里](https://github.com/he-yufeng/CodeSage/tree/main/docs)。
-
----
-
-作者：[何宇峰](https://github.com/he-yufeng) · [知乎：Claude Code 源码分析（17万+ 阅读）](https://zhuanlan.zhihu.com/p/1898797658343862272)
