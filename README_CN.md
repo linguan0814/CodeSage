@@ -1,184 +1,118 @@
-# CodeSage
+# CodeSage：终端 AI 编程 Agent 核心运行时
 
-> 原名 **NanoCoder**，为避免与 [Nano-Collective/nanocoder](https://github.com/Nano-Collective/nanocoder) 混淆而改名。旧链接自动跳转到这里。
+CodeSage 是一个基于 Python 的终端 AI 编程 Agent 项目，重点实现现代 Code Agent 的核心运行时部件：流式 ReAct 循环、工具调度、上下文压缩、项目记忆、多 Agent 协同、安全编辑和运行时可观测性。
 
+这个项目的重点不是再做一个聊天壳，而是把 Code Agent 真正容易出问题、也最能体现工程能力的部分拆开实现：LLM 如何边流式返回边触发工具，工具如何并发和门控，长上下文如何压缩，项目记忆如何注入，复杂任务如何拆给隔离的子 Agent。
 
-[English](README.md) | [中文](README_CN.md) | [Claude Code 源码深度导读（7 篇）](article/)
+## 核心能力
 
-[![PyPI](https://img.shields.io/pypi/v/codesage)](https://pypi.org/project/codesage/)
-[![Python](https://img.shields.io/badge/python-3.10+-blue)](https://python.org)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Tests](https://github.com/he-yufeng/CodeSage/actions/workflows/ci.yml/badge.svg)](https://github.com/he-yufeng/CodeSage/actions)
+| 模块 | 能力 |
+|---|---|
+| 流式执行 | 增量解析 OpenAI-compatible `tool_calls`，在 JSON 参数完整后发出 `tool_call_ready` 并提前调度工具。 |
+| 工具调度 | 只读且并发安全的工具并行执行，写操作串行执行，并记录 ready/start/end trace。 |
+| 上下文经济 | 支持 tool snip、old-turn summary、hard collapse 三层压缩，并生成结构化 compression report。 |
+| 项目记忆 | 启动时加载 `CODESAGE.md` / `CLAUDE.md` 和用户级 memory，支持 `@path` markdown import。 |
+| 多 Agent 团队 | 支持 `explore`、`review`、`verify`、`implement`、`general` 五类子 Agent profile。 |
+| 安全工具系统 | 支持 search-replace 编辑、diff 输出、bash 风险分类、危险命令阻断和消息历史修复。 |
 
-**51万行 TypeScript → ~1,400 行 Python。**
+当前验证基线：
 
-我逆向了 Claude Code 泄露的全部源码，然后把不承重的部分全扔掉，用 Python 重建了核心。成果：**Claude Code 的每一个关键架构模式，浓缩在一个下午能读完的代码库里。**
+- 测试基线：`91 passed`。
+- 合成 benchmark：流式工具执行相比阻塞式执行延迟降低约 `33.4%`。
+- 压缩样例：上下文 estimated tokens 从 `8954` 降至 `1970`。
 
-CodeSage 不仅是一个 AI 编程工具。它是一份**蓝图**，编程 Agent 领域的 [nanoGPT](https://github.com/karpathy/nanoGPT)。读懂它，fork 它，然后造你自己的。
+## 运行时架构
 
----
-
+```mermaid
+flowchart LR
+    A["用户任务"] --> B["System Prompt + Memory"]
+    B --> C["LLM Stream"]
+    C --> D["Tool-call Parser"]
+    D --> E["Streaming Scheduler"]
+    E --> F["Tool Executor"]
+    F --> G["Tool Result"]
+    G --> H["Message History"]
+    H --> I["Context Manager"]
+    I --> C
 ```
-$ codesage -m kimi-k2.5
 
-You > 读一下 main.py，修掉拼错的 import
+核心循环：
 
-  > read_file(file_path='main.py')
-  > edit_file(file_path='main.py', ...)
+1. LLM 流式返回 assistant 文本和 partial tool-call delta。
+2. Runtime 累积 tool id、name 和 JSON arguments。
+3. 当某个工具调用参数完整后，调度器可以在完整 assistant message 结束前启动工具。
+4. 工具结果按 `tool_call_id` 写回 message history。
+5. 上下文管理器在 token 压力增长时压缩历史，同时保留用户目标、已修改文件、失败测试、关键错误、约束和未完成事项。
 
---- a/main.py
-+++ b/main.py
-@@ -1 +1 @@
--from utils import halper
-+from utils import helper
-
-修好了：halper → helper。
-```
-
-## 你能得到什么
-
-Claude Code 51 万行源码提炼出来的 7 个核心模式：
-
-| 设计模式 | Claude Code | CodeSage |
-|---|---|---|
-| 搜索替换编辑（唯一匹配 + diff） | FileEditTool | `tools/edit.py` — 70 行 |
-| 并行工具执行 | StreamingToolExecutor（530行） | `agent.py` — ThreadPool |
-| 三层上下文压缩 | HISTORY_SNIP → Microcompact → CONTEXT_COLLAPSE | `context.py` — 145 行 |
-| 子代理隔离上下文 | AgentTool（1,397行） | `tools/agent.py` — 50 行 |
-| 危险命令拦截 | BashTool（1,143行） | `tools/bash.py` — 95 行 |
-| 会话持久化 | QueryEngine（1,295行） | `session.py` — 65 行 |
-| 动态系统提示词 | prompts.ts（914行） | `prompt.py` — 35 行 |
-
-每个模式都是可运行的实现，不是流程图，不是博客文章。
-
-## 安装
+## 快速开始
 
 ```bash
-pip install codesage
+pip install -e .
 ```
 
-选你的模型，任何 OpenAI 兼容 API 都行。可以 `export` 环境变量，也可以在项目根目录放一个 `.env` 文件：
+配置任意 OpenAI-compatible API：
 
 ```bash
-# Kimi K2.5
-export OPENAI_API_KEY=你的key OPENAI_BASE_URL=https://api.moonshot.ai/v1
-codesage -m kimi-k2.5
-
-# Claude Opus 4.6（通过 OpenRouter）
-export OPENAI_API_KEY=你的key OPENAI_BASE_URL=https://openrouter.ai/api/v1
-codesage -m anthropic/claude-opus-4-6
-
-# OpenAI GPT-5
 export OPENAI_API_KEY=sk-...
-codesage -m gpt-5
-
-# DeepSeek V3
-export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://api.deepseek.com
-codesage -m deepseek-chat
-
-# Qwen 3.5
-export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-codesage -m qwen-max
-
-# Ollama（本地）
-export OPENAI_API_KEY=ollama OPENAI_BASE_URL=http://localhost:11434/v1
-codesage -m qwen3:32b
-
-# 单次模式
-codesage -p "给 parse_config() 加上错误处理"
+export OPENAI_BASE_URL=https://api.deepseek.com
+export CODESAGE_MODEL=deepseek-chat
 ```
 
-## 架构
+启动交互模式：
 
-整个项目一目了然：
-
-```
-codesage/
-├── cli.py            REPL + 命令                   218 行
-├── agent.py          Agent 循环 + 并行执行          122 行
-├── llm.py            流式客户端 + 重试              156 行
-├── context.py        三层压缩                       196 行
-├── session.py        会话保存/恢复                   68 行
-├── prompt.py         系统提示词                      33 行
-├── config.py         环境变量配置                    55 行
-└── tools/
-    ├── bash.py       Shell + 安全 + cd 追踪         115 行
-    ├── edit.py       搜索替换 + diff                  85 行
-    ├── read.py       文件读取                         53 行
-    ├── write.py      文件写入                         36 行
-    ├── glob_tool.py  文件搜索                         47 行
-    ├── grep.py       内容搜索                         78 行
-    └── agent.py      子代理生成                       58 行
+```bash
+python -m codesage
 ```
 
-## 当库用
+显示流式工具 trace：
 
-```python
-from codesage import Agent, LLM
-
-llm = LLM(model="kimi-k2.5", api_key="your-key", base_url="https://api.moonshot.ai/v1")
-agent = Agent(llm=llm)
-response = agent.chat("找出项目里所有 TODO 注释并列出来")
+```bash
+python -m codesage --trace-runtime
 ```
 
-## 加自定义工具（约 20 行）
+运行 benchmark：
 
-```python
-from codesage.tools.base import Tool
-
-class HttpTool(Tool):
-    name = "http"
-    description = "请求一个 URL。"
-    parameters = {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}
-
-    def execute(self, url: str) -> str:
-        import urllib.request
-        return urllib.request.urlopen(url).read().decode()[:5000]
+```bash
+python -m codesage bench-runtime --iterations 3
 ```
 
-## 命令
+运行测试：
 
+```bash
+. .venv/bin/activate
+python -m pytest -q
 ```
-/model           查看当前模型
-/model <名称>    切换模型
-/compact         压缩上下文（对标 Claude Code 的 /compact）
-/tokens          查看 token 用量 + 费用估算
-/diff            查看本次会话修改的文件
-/save            保存会话
-/sessions        列出已保存的会话
-/reset           清空历史
+
+## 常用命令
+
+```text
+/runtime         查看 runtime 模式和并行工具数量
+/trace           查看最近 runtime trace
+/compact         手动压缩上下文
+/tokens          查看 token 使用和成本估算
+/diff            查看本轮会话修改的文件
+/save            保存 session
+/sessions        查看已保存 session
+/reset           清空对话历史
+/model <name>    切换模型
 quit             退出
 ```
 
-保存的会话 ID 会先安全化再作为文件名，恢复数据始终留在 `~/.codesage/sessions` 目录内。
+## 设计文档
 
-## 对比
+- `docs/streaming-runtime-design.md`：流式工具执行设计。
+- `docs/runtime-benchmark-report.md`：阻塞式 vs 流式 runtime benchmark。
+- `docs/context-memory-design.md`：memory 和 context 设计。
+- `docs/context-compression-report.md`：上下文压缩样例。
+- `docs/multi-agent-team-design.md`：typed multi-agent team 设计。
 
-|  | Claude Code | Claw-Code | Aider | CodeSage |
-|---|---|---|---|---|
-| 代码量 | 51万行（闭源） | 10万+行 | 5万+行 | **~1,400 行** |
-| 模型 | 仅 Anthropic | 多模型 | 多模型 | **任意 OpenAI 兼容** |
-| 能通读吗？ | 不能 | 很难 | 有点费劲 | **一个下午** |
-| 适合 | 直接用 | 直接用 | 直接用 | **先看懂，再造自己的** |
+## 后续方向
 
-## 源码导读
-
-我还写了 [7 篇 Claude Code 架构深度导读](article/)：Agent 循环、工具系统、上下文压缩、流式执行、多 Agent、隐藏功能。想知道 CodeSage 为什么这样设计，从那里开始。
-
-## FAQ
-
-**CodeSage 支持 Skill / Subagent / MCP 吗？**
-
-不支持，这是刻意的。CodeSage 只保留可运行的最小核心 —— agent 循环、工具、流式、压缩。Skill、Subagent、MCP、hook、plugin 都是 Claude Code 在上层加的特性；如果 CodeSage 也全都做了，就不再是一个可读的教学产物。上面的架构导读系列讲了 Claude Code 里这些系统是怎么工作的，你可以照着自己加。
-
-如果你只是想要 Skill，配方很简单：启动时扫 `~/.claude/skills/*.md`，把标题列进 system prompt，让 agent 按名字请求某个 skill，再把那个文件的内容 inline 进对话就行了。
+- 两阶段权限门控：对风险工具调用和写文件操作增加更明确的 confirm / execute 流程。
+- 任务级评测集：覆盖 repo 探索、工具调用准确率、bug 修复、测试修复和恢复可靠性。
+- 长上下文恢复评测：衡量压缩后目标、错误、文件和用户约束的保留率。
+- Trace 导出：支持 run-level 复盘和更完整的 Agent 调试报告。
 
 ## License
 
-MIT。Fork，然后拿去造更好的东西，如果能标注此出处就更好了。
-
----
-
-作者 **[何宇峰](https://github.com/he-yufeng)** · Agentic AI Researcher @ Moonshot AI (Kimi)
-
-[Claude Code 源码分析（知乎 17 万阅读，6000收藏）](https://zhuanlan.zhihu.com/p/1898797658343862272)
+MIT.

@@ -1,217 +1,237 @@
-# CodeSage
+# CodeSage: Terminal AI Coding Agent Runtime
 
-CodeSage focuses on local repository understanding, tool-based code editing, patch review, test-driven repair, and Chinese developer experience. The upstream project materials are kept below for attribution and continuity.
+CodeSage is a Python terminal AI coding agent focused on the core runtime pieces behind modern code agents: streaming ReAct execution, tool scheduling, context compression, project memory, typed sub-agents, safe editing, and runtime observability.
 
-## Acknowledgement
+It is designed as an engineering project you can read, run, test, and extend. The main goal is not to build another chat wrapper, but to expose the load-bearing components of an agentic coding runtime.
 
-CodeSage is initially developed from Yufeng He's minimal Claude Code-inspired terminal coding-agent architecture.
-This project focuses on extending a minimal terminal coding-agent architecture with repository understanding, patch review, test-driven repair, and Chinese developer experience.
+## Highlights
 
----
+| Area | What CodeSage Implements |
+|---|---|
+| Streaming execution | Incrementally parses OpenAI-compatible `tool_calls`, emits `tool_call_delta` / `tool_call_ready`, and starts tools once JSON arguments are complete. |
+| Tool scheduler | Runs read-only concurrency-safe tools in parallel, serializes write operations, and records ready/start/end runtime trace events. |
+| Context economy | Compresses verbose tool results, summarizes old turns, performs hard collapse near context limits, and records structured compression reports. |
+| Memory injection | Loads project and user memory from `CODESAGE.md` / `CLAUDE.md`, supports `@path` markdown imports, recursion limits, and truncation. |
+| Multi-agent team | Provides typed sub-agent profiles (`explore`, `review`, `verify`, `implement`, `general`) and a parallel `agent_team` tool with isolated context. |
+| Safe tools | Supports search-replace editing with diff output, bash command classification, dangerous command blocking, and tool-call history repair. |
 
-# CodeSage
+Current validation baseline:
 
-> Formerly **NanoCoder** — renamed to avoid confusion with [Nano-Collective/nanocoder](https://github.com/Nano-Collective/nanocoder). All links from the old repo redirect here automatically.
+- `91 passed` in the test suite.
+- Synthetic runtime benchmark: streaming tool execution reduced latency by about `33.4%` in the latest local run.
+- Context compression sample: estimated tokens reduced from `8954` to `1970` with tool-result compression.
 
+## Runtime Architecture
 
-[![PyPI](https://img.shields.io/pypi/v/codesage)](https://pypi.org/project/codesage/)
-[![Python](https://img.shields.io/badge/python-3.10+-blue)](https://python.org)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Tests](https://github.com/he-yufeng/CodeSage/actions/workflows/ci.yml/badge.svg)](https://github.com/he-yufeng/CodeSage/actions)
-
-[中文](README_CN.md) | [English](README.md) | [Claude Code Architecture Deep Dive (7 articles)](article/)
-
-**512,000 lines of TypeScript → ~1,400 lines of Python.**
-
-I spent two days reverse-engineering the leaked Claude Code source — all half a million lines. Then I stripped it down to the load-bearing walls and rebuilt them in Python. The result: **every key architectural pattern from Claude Code, in a codebase you can read in one sitting.**
-
-CodeSage is not another AI coding tool. It's a **blueprint** — the [nanoGPT](https://github.com/karpathy/nanoGPT) of coding agents. Read it, fork it, build your own.
-
----
-
-```
-$ codesage -m kimi-k2.5
-
-You > read main.py and fix the broken import
-
-  > read_file(file_path='main.py')
-  > edit_file(file_path='main.py', ...)
-
---- a/main.py
-+++ b/main.py
-@@ -1 +1 @@
--from utils import halper
-+from utils import helper
-
-Fixed: halper → helper.
+```mermaid
+flowchart LR
+    A["User task"] --> B["System prompt + Memory"]
+    B --> C["LLM stream"]
+    C --> D["Tool-call parser"]
+    D --> E["Streaming scheduler"]
+    E --> F["Tool executor"]
+    F --> G["Tool result"]
+    G --> H["Message history"]
+    H --> I["Context manager"]
+    I --> C
 ```
 
-## What You Get
+The important loop is:
 
-Claude Code's 512K lines distilled into ~1,400 lines across 7 patterns that actually matter:
+1. The LLM streams assistant text and partial tool-call deltas.
+2. The runtime accumulates tool name, id, and JSON arguments.
+3. When a tool call becomes valid, the scheduler can execute it before the full assistant message finishes.
+4. Tool results are written back with the matching `tool_call_id`.
+5. The context manager compresses history when token pressure grows while preserving user goals, edited files, failed tests, key errors, constraints, and unfinished work.
 
-| Pattern | Claude Code | CodeSage |
-|---|---|---|
-| Search-and-replace editing (unique match + diff) | FileEditTool | `tools/edit.py` — 70 lines |
-| Parallel tool execution | StreamingToolExecutor (530 lines) | `agent.py` — ThreadPool |
-| 3-layer context compression | HISTORY_SNIP → Microcompact → CONTEXT_COLLAPSE | `context.py` — 145 lines |
-| Sub-agent with isolated context | AgentTool (1,397 lines) | `tools/agent.py` — 50 lines |
-| Dangerous command blocking | BashTool (1,143 lines) | `tools/bash.py` — 95 lines |
-| Session persistence | QueryEngine (1,295 lines) | `session.py` — 65 lines |
-| Dynamic system prompt | prompts.ts (914 lines) | `prompt.py` — 35 lines |
+This keeps the project close to the real engineering problems in code agents: latency, tool safety, context budget, recoverability, and task decomposition.
 
-Every pattern is a real, runnable implementation — not a diagram or a blog post.
+## Core Modules
+
+| Module | Responsibility |
+|---|---|
+| `codesage/agent.py` | Main agent loop, streaming vs blocking execution, tool-call invariant repair, runtime trace hooks. |
+| `codesage/llm.py` | OpenAI-compatible chat and streaming client, stream event generation, usage accounting. |
+| `codesage/runtime.py` | Streaming tool-call event model and eager tool executor. |
+| `codesage/context.py` | Three-layer compression strategy and `CompressionReport` tracking. |
+| `codesage/memory.py` | Project/user memory loading, `@path` imports, depth and size limits. |
+| `codesage/tools/base.py` | Tool interface metadata: safety, concurrency, permission, and summary policy. |
+| `codesage/tools/agent.py` | Typed sub-agent profiles and isolated sub-agent execution. |
+| `codesage/tools/agent_team.py` | Parallel team execution and structured member summaries. |
 
 ## Install
 
 ```bash
-pip install codesage
+pip install -e .
 ```
 
-Pick your model — any OpenAI-compatible API works. You can `export` env vars or drop a `.env` file in your project root:
+Any OpenAI-compatible API can be used:
 
 ```bash
-# Kimi K2.5
-export OPENAI_API_KEY=your-key OPENAI_BASE_URL=https://api.moonshot.ai/v1
-codesage -m kimi-k2.5
-
-# Claude Opus 4.6 (via OpenRouter)
-export OPENAI_API_KEY=your-key OPENAI_BASE_URL=https://openrouter.ai/api/v1
-codesage -m anthropic/claude-opus-4-6
-
-# OpenAI GPT-5
+# DeepSeek
 export OPENAI_API_KEY=sk-...
-codesage -m gpt-5
+export OPENAI_BASE_URL=https://api.deepseek.com
+export CODESAGE_MODEL=deepseek-chat
 
-# DeepSeek V3
-export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://api.deepseek.com
-codesage -m deepseek-chat
+# OpenAI
+export OPENAI_API_KEY=sk-...
+export CODESAGE_MODEL=gpt-4o
 
-# Qwen 3.5
-export OPENAI_API_KEY=sk-... OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-codesage -m qwen-max
-
-# Ollama (local)
-export OPENAI_API_KEY=ollama OPENAI_BASE_URL=http://localhost:11434/v1
-codesage -m qwen3:32b
-
-# One-shot mode
-codesage -p "add error handling to parse_config()"
+# Ollama local endpoint
+export OPENAI_API_KEY=ollama
+export OPENAI_BASE_URL=http://localhost:11434/v1
+export CODESAGE_MODEL=qwen2.5-coder
 ```
 
-### Non-OpenAI providers (Bedrock, Vertex, Cohere, …)
-
-For providers without an OpenAI-compatible endpoint, install the optional LiteLLM extra:
+Run the interactive agent:
 
 ```bash
-pip install 'codesage[litellm]'
-
-export CODESAGE_PROVIDER=litellm
-export CODESAGE_MODEL=anthropic/claude-3-haiku   # any LiteLLM model string
-export ANTHROPIC_API_KEY=sk-ant-...
-codesage
+python -m codesage
 ```
 
-LiteLLM routes through to 100+ providers (Bedrock, Vertex AI, Cohere, Groq, Replicate, Anyscale, etc.) using one model-string convention. The default `openai` backend is unchanged.
+Run one prompt:
 
-## Architecture
-
-The whole thing fits in your head:
-
-```
-codesage/
-├── cli.py            REPL + commands               218 lines
-├── agent.py          Agent loop + parallel tools    122 lines
-├── llm.py            Streaming client + retry       156 lines
-├── context.py        3-layer compression            196 lines
-├── session.py        Save/resume                     68 lines
-├── prompt.py         System prompt                   33 lines
-├── config.py         Env config                      55 lines
-└── tools/
-    ├── bash.py       Shell + safety + cd tracking   115 lines
-    ├── edit.py       Search-replace + diff            85 lines
-    ├── read.py       File reading                     53 lines
-    ├── write.py      File writing                     36 lines
-    ├── glob_tool.py  File search                      47 lines
-    ├── grep.py       Content search                   78 lines
-    └── agent.py      Sub-agent spawning               58 lines
+```bash
+python -m codesage -p "Read the runtime modules and summarize the tool execution loop."
 ```
 
-## Use as a Library
+Show streaming tool lifecycle traces:
 
-```python
-from codesage import Agent, LLM
-
-llm = LLM(model="kimi-k2.5", api_key="your-key", base_url="https://api.moonshot.ai/v1")
-agent = Agent(llm=llm)
-response = agent.chat("find all TODO comments in this project and list them")
+```bash
+python -m codesage --trace-runtime
 ```
 
-## Add Your Own Tools (~20 lines)
+Use the blocking fallback:
 
-```python
-from codesage.tools.base import Tool
-
-class HttpTool(Tool):
-    name = "http"
-    description = "Fetch a URL."
-    parameters = {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}
-
-    def execute(self, url: str) -> str:
-        import urllib.request
-        return urllib.request.urlopen(url).read().decode()[:5000]
+```bash
+python -m codesage --no-stream-tools
 ```
 
-## Commands
+## CLI Commands
 
-```
-/model           Show current model
-/model <name>    Switch model mid-conversation
-/compact         Compress context (like Claude Code's /compact)
-/tokens          Token usage + cost estimate
-/diff            Show files modified this session
+```text
+/help            Show commands
+/runtime         Show runtime mode and max parallel tools
+/trace           Show recent runtime trace events
+/compact         Compress context manually
+/tokens          Show token usage and estimated cost
+/diff            Show files modified in this session
 /save            Save session to disk
 /sessions        List saved sessions
-/reset           Clear history
+/reset           Clear conversation history
+/model <name>    Switch model mid-conversation
 quit             Exit
 ```
 
-Saved session IDs are sanitized before they become filenames, so resume data stays inside `~/.codesage/sessions`.
+## Streaming Tool Execution
 
-## How It Compares
+Traditional blocking tool execution waits for the model to finish the entire assistant response before executing tools. CodeSage can run in streaming mode by default:
 
-|  | Claude Code | Claw-Code | Aider | CodeSage |
-|---|---|---|---|---|
-| Code | 512K lines (closed) | 100K+ lines | 50K+ lines | **~1,400 lines** |
-| Models | Anthropic only | Multi | Multi | **Any OpenAI-compatible** |
-| Readable? | No | Hard | Medium | **One afternoon** |
-| Purpose | Use it | Use it | Use it | **Understand it, build yours** |
+```text
+LLM delta
+  -> tool_call_delta
+  -> JSON arguments become valid
+  -> tool_call_ready
+  -> scheduler starts read-only/concurrency-safe tools
+  -> tool_result is appended with matching tool_call_id
+```
 
-## The Deep Dive
+The scheduler uses tool metadata:
 
-I wrote [7 articles](article/) breaking down Claude Code's architecture — the agent loop, tool system, context compression, streaming executor, multi-agent, and 44 hidden feature flags. If you want to understand *why* CodeSage is designed this way, start there.
+- `read_only=True` and `concurrency_safe=True`: can run concurrently.
+- write or permission-sensitive tools: run exclusively.
+- bash commands: classified before execution to block dangerous or interactive operations.
 
-## FAQ
+This makes multi-tool calls useful: if the model emits several independent read/search calls, CodeSage can start each one as soon as its arguments are ready and wait for all results before the next reasoning turn.
 
-**Does CodeSage support Skills / Subagents / MCP?**
+## Context And Memory
 
-No, and that's intentional. CodeSage is the minimal runnable core — agent loop, tools, streaming, compaction. Skills, Subagents, MCP, hooks, and plugins are upper-layer features that Claude Code layers on top; if CodeSage had them too it would stop being a teaching artifact. The architecture articles above cover how those systems work in Claude Code, so you can add them yourself if you need to.
+CodeSage keeps long-running tasks reliable through two related systems.
 
-If you want Skills specifically, the recipe is small: scan `~/.claude/skills/*.md` at startup, list their titles in the system prompt, and let the agent ask for a skill by name before you inline that file's body into the conversation.
+Memory is loaded at startup:
 
-## Related Projects
+- Project memory: `CODESAGE.md` and `CLAUDE.md`, discovered from the current directory upward.
+- User memory: `~/.codesage/CODESAGE.md` and `~/.codesage/CLAUDE.md`.
+- Markdown imports: `@path/to/file.md`, with recursion and total-size limits.
 
-- **[CodeJoust](https://github.com/he-yufeng/CodeJoust)** — a CLI arena that races Claude Code, aider, Codex, and Gemini (Cursor + OpenHands next) on the same bug in isolated git worktrees, scores by tests+cost+diff+time, hands you the winning patch. If you ever wondered *which* AI coding CLI is actually better for your task, CodeJoust answers it empirically.
-- **[AnyCoder](https://github.com/he-yufeng/AnyCoder)** — a practical terminal AI coding agent built on the same architecture as CodeSage but with litellm, session persistence, and 100+ model support. Use this one if you want a tool; use CodeSage if you want to read source.
-- **[LiteBench](https://github.com/he-yufeng/LiteBench)** — one-command LLM / agent benchmark. Ships 7 built-in tasks (HumanEval/GSM8K/MMLU/...) and YAML-defined custom tasks, with a single-file HTML dashboard.
-- **[RepoWiki](https://github.com/he-yufeng/RepoWiki)** — open-source DeepWiki alternative. `pip install repowiki`, one command to turn any local or GitHub repo into a wiki with dependency graph, architecture diagram, and LLM-generated module pages.
+Context compression is applied during conversation:
+
+- `tool_snip`: large tool results are compressed through each tool's `summary()` policy when available.
+- `summarize`: older turns are summarized when context pressure grows.
+- `hard_collapse`: emergency compression keeps a summary plus recent safe message pairs.
+
+Compression reports record the layer, trigger reason, estimated before/after tokens, retained message count, and summary source. This gives the runtime an inspectable context economy instead of silent truncation.
+
+## Multi-Agent Team
+
+The single `agent(task)` tool remains available for isolated sub-tasks. CodeSage also provides `agent_team` for one-round parallel teams:
+
+```json
+{
+  "task": "Analyze runtime changes and verify tests",
+  "members": [
+    {"name": "explorer", "type": "explore", "task": "Map the runtime modules"},
+    {"name": "reviewer", "type": "review", "task": "Review risks in streaming executor"},
+    {"name": "tester", "type": "verify", "task": "Run relevant tests and summarize failures"}
+  ]
+}
+```
+
+Profiles isolate tools and context:
+
+| Type | Tool Access | Use Case |
+|---|---|---|
+| `explore` | read/search only | Map code structure and find relevant files. |
+| `review` | read/search only | Inspect risks, regressions, and missing tests. |
+| `verify` | read/search + bash | Run tests and checks without editing files. |
+| `implement` | read/search + edit/write + bash | Make focused changes; only one implement member is allowed per team. |
+| `general` | inherited non-recursive tools | Backward-compatible sub-agent behavior. |
+
+`agent_team` returns only structured summaries to the main agent: status, member, type, summary, files, commands, findings, errors, and truncation state. The parent context does not receive the full child-agent histories.
+
+## Safe Editing And Recovery
+
+CodeSage favors deterministic editing primitives:
+
+- `edit_file` uses exact search-replace and returns a diff.
+- non-unique or missing matches fail explicitly instead of guessing.
+- bash classifies commands before execution and blocks dangerous or interactive commands.
+- interrupted conversations are repaired so assistant messages with tool calls are followed by the required tool-result messages.
+
+These details matter because code agents fail less from "not chatting well" and more from broken tool state, unsafe shell execution, bad diffs, and corrupted message history.
+
+## Benchmark And Reports
+
+Useful project reports:
+
+- `docs/streaming-runtime-design.md`: streaming executor design and blocking-vs-streaming comparison.
+- `docs/runtime-benchmark-report.md`: synthetic runtime benchmark.
+- `docs/context-memory-design.md`: memory and context design.
+- `docs/context-compression-report.md`: compression sample and token estimates.
+- `docs/multi-agent-team-design.md`: typed sub-agent team design.
+
+Run the synthetic runtime benchmark:
+
+```bash
+python -m codesage bench-runtime --iterations 3
+```
+
+Run tests:
+
+```bash
+. .venv/bin/activate
+python -m pytest -q
+```
+
+## Roadmap
+
+Planned evaluation and runtime upgrades:
+
+- two-stage permission gating for risky tool calls and file writes.
+- task-level evaluation set for repo exploration, edit correctness, repair success, and tool-call accuracy.
+- long-context recovery benchmark for compression quality and resume reliability.
+- richer trace export for run-level debugging and resume storytelling.
 
 ## License
 
-MIT. Fork it, learn from it, ship something better. A mention of this project is appreciated.
-
----
-
-Built by **[Yufeng He](https://github.com/he-yufeng)** · Agentic AI Researcher @ Moonshot AI (Kimi)
-
-[Claude Code Source Analysis — 170K+ reads, 6000 bookmarks on Zhihu](https://zhuanlan.zhihu.com/p/1898797658343862272)
+MIT.

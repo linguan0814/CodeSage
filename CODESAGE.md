@@ -4,7 +4,7 @@
 
 CodeSage is a local terminal code agent focused on repository understanding,
 streaming tool execution, safe code editing, context compression, and project
-memory. The project is optimized as an engineering portfolio project for code
+memory. The project is optimized around the core runtime components of code
 agent development.
 
 ## Development Commands
@@ -18,7 +18,7 @@ agent development.
 - Work on `feature/streaming-runtime` unless a new feature branch is explicitly requested.
 - Keep commits focused by subsystem and behavior.
 - Do not include AI/tool attribution in commit messages or project docs.
-- Keep `article/00-index.md` unchanged unless explicitly requested.
+- Keep local-only notes out of public commits unless explicitly requested.
 
 ## Architecture Map
 
