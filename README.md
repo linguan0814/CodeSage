@@ -235,3 +235,9 @@ Planned evaluation and runtime upgrades:
 ## License
 
 MIT.
+
+## Acknowledgement
+
+CodeSage is initially adapted from [CoreCoder](https://github.com/he-yufeng/CoreCoder), an open-source terminal coding agent.
+
+This repository preserves the original MIT License and attribution. On top of the original implementation, CodeSage extends the project toward a Claude Code-inspired coding-agent workflow, including streaming runtime design, tool execution control, repository context management, and iterative code repair.
